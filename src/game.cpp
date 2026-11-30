@@ -92,7 +92,7 @@ Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int te
     float spd=(minion?10.5f:9.5f)*f.speedMult; f.vel={cosf(ang)*spd,sinf(ang)*spd}; f.r=minion?0.58f:def->baseRadius;
     int baseHp=fused?(int)roundf((def->hp+fused->hp)*0.65f):def->hp; if (minion) baseHp=28;
     f.maxHp=(int)(baseHp*((ranked&&team==1)?1.12f:1.0f)); f.hp=f.maxHp;
-    f.blades=(def->id=="blade"||def->visualStyle=="blade"||(fused&&(fused->id=="blade"||fused->visualStyle=="blade")))?2:0;
+    f.blades=(def->ability()=="blade"||def->visualStyle=="blade"||(fused&&(fused->ability()=="blade"||fused->visualStyle=="blade")))?2:0;
     f.timerA=RandF(0,0.35f); f.timerB=RandF(0,0.35f); f.look=ang;
     f.runtimeRules=def->scriptRules;
     if (fused) f.runtimeRules.insert(f.runtimeRules.end(), fused->scriptRules.begin(), fused->scriptRules.end());
@@ -185,13 +185,13 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
         fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-target.customReflect);
         std::snprintf(buf,32,"-%d RIFL!",target.customReflect); AddText(fighters[attackerIdx].pos,buf,{250,204,21,255});
     }
-    if ((target.def->id=="verity"||(target.fusedDef&&target.fusedDef->id=="verity"))&&target.hp>0&&target.verityLvl<6&&(rand()%100)<45) {
+    if ((target.def->ability()=="verity"||(target.fusedDef&&target.fusedDef->ability()=="verity"))&&target.hp>0&&target.verityLvl<6&&(rand()%100)<45) {
         target.verityLvl++; target.maxHp+=12; target.hp=std::min(target.maxHp,target.hp+12); target.bonusDmg+=2; AddText(target.pos,"VERITY LV+!",{244,114,182,255});
     }
-    if ((target.def->id=="cactus"||(target.fusedDef&&target.fusedDef->id=="cactus"))&&attackerIdx>=0&&attackerIdx!=targetIdx&&fighters[attackerIdx].hp>0) {
+    if ((target.def->ability()=="cactus"||(target.fusedDef&&target.fusedDef->ability()=="cactus"))&&attackerIdx>=0&&attackerIdx!=targetIdx&&fighters[attackerIdx].hp>0) {
         fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-3); AddText(fighters[attackerIdx].pos,"-3 Spine",{163,230,53,255});
     }
-    if (attackerIdx>=0&&(fighters[attackerIdx].def->id=="vampire"||(fighters[attackerIdx].fusedDef&&fighters[attackerIdx].fusedDef->id=="vampire"))&&fighters[attackerIdx].hp>0) {
+    if (attackerIdx>=0&&(fighters[attackerIdx].def->ability()=="vampire"||(fighters[attackerIdx].fusedDef&&fighters[attackerIdx].fusedDef->ability()=="vampire"))&&fighters[attackerIdx].hp>0) {
         int heal=std::max(1,(int)roundf(dmg*0.55f)); fighters[attackerIdx].hp=std::min(fighters[attackerIdx].maxHp,fighters[attackerIdx].hp+heal);
         std::snprintf(buf,32,"+%d",heal); AddText(fighters[attackerIdx].pos,buf,{46,229,121,255});
     }
@@ -306,7 +306,7 @@ void ArenaMatch::TriggerVmEvent(int idx, VmTrig trig, int otherIdx, const GameAu
 }
 
 void ArenaMatch::RunWallAbility(int idx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
-    if (!bdef) return; auto& f=fighters[idx]; const auto& id=bdef->id;
+    if (!bdef) return; auto& f=fighters[idx]; const auto& id=bdef->ability();
     float cx=std::max(bounds.x+1.1f,std::min(bounds.x+bounds.width-1.1f,f.pos.x)), cy=std::max(bounds.y+1.1f,std::min(bounds.y+bounds.height-1.1f,f.pos.y));
     if (id=="spider"||id=="blackspider") hazards.push_back({id=="blackspider"?HazardType::DARK_WEB:HazardType::WEB,f.team,idx,{cx,cy},{0,0},0,0,id=="blackspider"?1.45f:1.25f,0,6.5f,0});
     else if (id=="laser") { int t=NearestEnemy(idx); float a=(t>=0)?atan2f(fighters[t].pos.y-f.pos.y,fighters[t].pos.x-f.pos.x):RandF(0,2*PI); auto pts=ComputeBounceRay(f.pos,a,0); if (pts.size()>1) lasers.push_back({f.team,idx,pts[0],pts[1],0.35f,9,{6,182,212,255},{}}); if (!demo) Audio_Play(audio,SFX_LASER,soundOn); }
@@ -337,7 +337,7 @@ void ArenaMatch::CheckOrbitHits(int idx, float dist, int dmg, int count, int slo
 }
 
 void ArenaMatch::ApplyBallContactEffect(int atkIdx, int defIdx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
-    if (!bdef) return; auto& atk=fighters[atkIdx]; auto& def=fighters[defIdx]; const auto& id=bdef->id;
+    if (!bdef) return; auto& atk=fighters[atkIdx]; auto& def=fighters[defIdx]; const auto& id=bdef->ability();
     if (id=="electric") { def.stun=std::max(def.stun,0.65f); AddText(def.pos,"ZAP!",{250,204,21,255}); }
     else if (id=="virus") { def.poison=std::max(def.poison,4.0f); AddText(def.pos,"INFETTO!",{192,38,211,255}); }
     else if (id=="glass") for (int k=0;k<6;k++) { float a=(2*PI*k/6)+RandF(-0.2f,0.2f); projectiles.push_back({atk.team,atkIdx,atk.pos,{cosf(a)*12.5f,sinf(a)*12.5f},4,{186,230,253,255},0.22f,0,0.9f,false,false,false,false,false,{}}); }
@@ -347,8 +347,8 @@ void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool
     auto& atk=fighters[atkIdx]; atk.hitCount++;
     int baseDmg=atk.fusedDef?(int)roundf((atk.def->dmg+atk.fusedDef->dmg)*0.65f):atk.def->dmg;
     int dmg=baseDmg+atk.bonusDmg; bool heavy=false;
-    if (atk.def->id=="fibonacci"||(atk.fusedDef&&atk.fusedDef->id=="fibonacci")) { dmg=atk.fibA+atk.bonusDmg; heavy=dmg>=8; int nxt=atk.fibA+atk.fibB; atk.fibA=atk.fibB; atk.fibB=std::min(55,nxt); }
-    if (atk.def->id=="charge"||(atk.fusedDef&&atk.fusedDef->id=="charge")) { dmg+=atk.chargeStack*3; if (atk.chargeStack>=3) heavy=true; atk.chargeStack=1; }
+    if (atk.def->ability()=="fibonacci"||(atk.fusedDef&&atk.fusedDef->ability()=="fibonacci")) { dmg=atk.fibA+atk.bonusDmg; heavy=dmg>=8; int nxt=atk.fibA+atk.fibB; atk.fibA=atk.fibB; atk.fibB=std::min(55,nxt); }
+    if (atk.def->ability()=="charge"||(atk.fusedDef&&atk.fusedDef->ability()=="charge")) { dmg+=atk.chargeStack*3; if (atk.chargeStack>=3) heavy=true; atk.chargeStack=1; }
     if (atk.dashBoost>0) { dmg+=6; heavy=true; atk.dashBoost=0; }
     Damage(defIdx,dmg,atkIdx,nullptr,heavy,false,audio,soundOn);
     TriggerVmEvent(atkIdx,VmTrig::ON_HIT,defIdx,audio,soundOn);
@@ -358,7 +358,7 @@ void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool
 }
 
 void ArenaMatch::RunTickAbility(int idx, const BallDef* bdef, float& timer, float dt, int tIdx, const GameAudio* audio, bool soundOn) {
-    if (!bdef) return; auto& f=fighters[idx]; const auto& bid=bdef->id; timer+=dt; bool lowHp=f.hp<f.maxHp*0.5f;
+    if (!bdef) return; auto& f=fighters[idx]; const auto& bid=bdef->ability(); timer+=dt; bool lowHp=f.hp<f.maxHp*0.5f;
     if (f.blades>0 && bid!="blade") CheckOrbitHits(idx,f.r+0.65f,6,f.blades,700,audio,soundOn);
     if (bid=="blade") { if (timer>=4&&f.blades<8) { timer=0; f.blades++; AddText(f.pos,"+1 Lama!",{56,189,248,255}); } CheckOrbitHits(idx,f.r+0.65f,6,f.blades,100,audio,soundOn); }
     else if (bid=="orbit") CheckOrbitHits(idx,f.r+1.35f,6,3,200,audio,soundOn);
@@ -409,7 +409,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     size_t countNow=fighters.size();
     for (size_t idx=0;idx<countNow;idx++) {
         auto& f=fighters[idx]; if (f.hp<=0) continue;
-        if (f.def->isDummy) { f.vel={0,0}; f.pos=f.anchor; }
+        if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }
         float fdt=dt*getTS(f.team);
         if (!f.startDone) { f.startDone=true; TriggerVmEvent((int)idx,VmTrig::ON_START,-1,audio,soundOn); }
         size_t rn=f.runtimeRules.size();
@@ -444,7 +444,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             if (d<f.r) { float nx=(d>0.01f)?dx/d:0, ny=(d>0.01f)?dy/d:-1; f.pos.x+=nx*(f.r-d); f.pos.y+=ny*(f.r-d); float dot=f.vel.x*nx+f.vel.y*ny; if (dot<0) { f.vel.x-=2*dot*nx; f.vel.y-=2*dot*ny; bnc=true; } }
         }
         if (bnc) { f.sqX=0.84f; f.sqY=1.18f; float ang=atan2f(f.vel.y,f.vel.x)+RandF(-0.14f,0.14f); float spd=std::max(8.5f*f.speedMult,std::min(14.0f*f.speedMult,hypotf(f.vel.x,f.vel.y))); f.vel={cosf(ang)*spd,sinf(ang)*spd}; OnWallBounce((int)idx,audio,soundOn); }
-        f.angle+=fdt*((f.def->id=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
+        f.angle+=fdt*((f.def->ability()=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
         RunTickAbility((int)idx,f.def,f.timerA,fdt,tIdx,audio,soundOn);
         if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn);
     }
@@ -534,10 +534,10 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     for (int i=(int)particles.size()-1;i>=0;i--) { particles[i].pos.x+=particles[i].vel.x*dt; particles[i].pos.y+=particles[i].vel.y*dt; particles[i].y+=particles[i].vy*dt; particles[i].vy-=14.0f*dt; if (particles[i].y<0.1f) particles[i].y=0.1f; particles[i].life-=dt; if (particles[i].life<=0) particles.erase(particles.begin()+i); }
     for (int i=(int)shockwaves.size()-1;i>=0;i--) { shockwaves[i].life-=dt; shockwaves[i].r+=(shockwaves[i].maxR-shockwaves[i].r)*std::min(1.0f,dt*11); if (shockwaves[i].life<=0) shockwaves.erase(shockwaves.begin()+i); }
     for (int i=(int)texts.size()-1;i>=0;i--) { texts[i].y+=1.8f*dt; texts[i].life-=dt; if (texts[i].life<=0) texts.erase(texts.begin()+i); }
-    for (auto& f:fighters) if (f.def->isDummy) { f.vel={0,0}; f.pos=f.anchor; }   // anche dopo urti, onde, buchi neri...
+    for (auto& f:fighters) if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }   // anche dopo urti, onde, buchi neri...
     bool aa=false, ea=false; for (const auto& f:fighters) if (f.hp>0) { if (f.team==0) aa=true; else ea=true; }
     if (!aa||!ea) {
-        if (demo) { const auto& db=GetBallCatalog(); int a=rand()%db.size(), b=(a+1+rand()%(db.size()-1))%db.size(); Init({{&db[a],nullptr}},{{&db[b],nullptr}},true,false,0.3f,0,0,1,0); }
+        if (demo) { const auto& db=GetBallCatalog(); int a=rand()%db.size(); while (db[a].deleted) a=(a+1)%db.size(); int b=(a+1+rand()%(db.size()-1))%db.size(); while (db[b].deleted||b==a) b=(b+1)%db.size(); Init({{&db[a],nullptr}},{{&db[b],nullptr}},true,false,0.3f,0,0,1,0); }
         else { ended=true; winnerTeam=aa?0:1; }
     }
 }

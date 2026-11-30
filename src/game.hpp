@@ -23,7 +23,11 @@ struct BallDef {
     std::string id, name; Rarity rarity=Rarity::Raro; Color color=WHITE; int hp=100, dmg=8;
     float speedMult=1.0f, baseRadius=1.15f; std::string visualStyle="none";
     bool isCustom=false; std::string customPrompt; std::vector<ScriptRule> scriptRules; std::string desc;
-    bool isDummy=false;   // bersaglio fermo del campo di prova
+    bool isDummy=false;   // bersaglio del campo di prova (non fa danno, ha un bersaglio a terra)
+    bool frozen=false;    // resta fermo (sacco fermo)
+    bool deleted=false;   // palla AI eliminata: nascosta ovunque, non viene piu' salvata
+    std::string abilityId; // se non vuoto: abilita' integrata di questa palla (le copie delle palle del gioco la mantengono)
+    const std::string& ability() const { return abilityId.empty() ? id : abilityId; }
 };
 struct Fighter {
     const BallDef* def=nullptr; const BallDef* fusedDef=nullptr; const BallDef* stolenDef=nullptr;
@@ -116,6 +120,10 @@ private:
     bool keyModal=false, keyVerified=false, modalOffer=false;
     std::atomic<bool> aiBusy{false}; std::mutex aiMutex; AiResult aiResult; AiJob aiJobKind=AiJob::NONE; bool aiReplyReady=false; std::thread aiThread;
     float aiBusyTime=0; int nativeTarget=0; // 1 = chat, 2 = chiave
+    // streaming: la palla si costruisce a vista mentre Gemini scrive
+    BallDef liveDraft; bool liveActive=false; std::string liveChat, liveSeen; float liveTimer=0;
+    unsigned aiJobId=0, aiResultSid=0; std::atomic<unsigned> aiRunSid{0}; bool aiRetried=false, aiWarmed=false; int aiMode=1; std::string savedModel;
+    void ApplyLiveText(const std::string& text); void Warmup(); bool AiBusyHere() const { return aiBusy.load() && aiRunSid.load()==aiJobId; }
 
     // --- Campo di prova (sacco da 1000 HP fermo, 3 round, uscita libera) ---
     bool training=false, collPick=false; int trainRound=1; BallDef trainBall, trainDummy; GameState trainReturn=GameState::LOBBY;
@@ -138,7 +146,7 @@ private:
     void LoadCustomBalls(); void WriteCustomBalls() const;
     void LoadSave(); void WriteSave() const; void LoadKey(); void WriteKey() const;
     // AI
-    void OpenAiChatStudio(); void SendAiChatMessage(); void StartAiJob(AiJob kind);
+    void OpenAiChatStudio(); void SendAiChatMessage(); void StartAiJob(AiJob kind, const std::string& hiddenTurn = "");
     void HandleAiResult(const AiResult& r, AiJob kind); void SaveCustomBall(bool testImmediately);
     void AppendTyped(std::string& target, size_t maxLen, bool singleLine);
     // grafica
@@ -152,6 +160,7 @@ private:
     void ScreenLobby(); void ScreenCollection(); void ScreenAiChat(); void ScreenRps(); void ScreenDraft();
     void ScreenEdit(); void OpenEditor(BallDef* b); void SaveEdit(); void ResetEdit(); void OpenAiForEdit(); void ApplyAiDraftToEditor();
     void LoadEdits(); void WriteEdits() const;
+    void DuplicateBall(const BallDef& src); void DeleteBall(BallDef* b); bool ImportBall(); void ShareBall(const BallDef& b); float delConfirm=0;
     void ScreenAim(); void ScreenArena(); void ScreenUpgrade(); void ScreenResult(); void KeyModal(); void Toast();
     // buttons: 0 nessuno, 1 = PROVA + MODIFICA, 2 = solo PROVA. Ritorna 1 (modifica) o 2 (prova) se premuto.
     int BallCard(const BallDef* def, Rectangle r, bool highlight, bool showDesc, int buttons = 0);

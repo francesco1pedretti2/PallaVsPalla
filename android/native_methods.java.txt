@@ -94,3 +94,94 @@
             if (conn != null) conn.disconnect();
         }
     }
+
+    // ===== Streaming SSE: i pezzi si accumulano qui e il gioco li legge con peekStream() =====
+    private static final Object streamLock = new Object();
+    private static java.io.ByteArrayOutputStream streamRaw = new java.io.ByteArrayOutputStream();
+    private static volatile boolean streamCancel = false;
+
+    public static String peekStream() {
+        byte[] b;
+        synchronized (streamLock) { b = streamRaw.toByteArray(); }
+        try { return asciiEscape(new String(b, "UTF-8")); } catch (Exception e) { return ""; }
+    }
+
+    public static void cancelStream() { streamCancel = true; }
+
+    public static void clearStream() {
+        streamCancel = false;
+        synchronized (streamLock) { streamRaw.reset(); }
+    }
+
+    // POST in streaming: ritorna "CODICE\nCORPO_ERRORE" (corpo vuoto se 200: il testo e' in peekStream()).
+    public static String callHttpStream(String urlStr, String apiKey, String body) {
+        java.net.HttpURLConnection conn = null;
+        streamCancel = false;
+        synchronized (streamLock) { streamRaw.reset(); }
+        try {
+            java.net.URL url = new java.net.URL(urlStr);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("x-goog-api-key", apiKey);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
+            conn.setDoOutput(true);
+            java.io.OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) {
+                java.io.InputStream es = conn.getErrorStream();
+                String text = "";
+                if (es != null) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = es.read(buf)) > 0) bo.write(buf, 0, n);
+                    es.close();
+                    text = new String(bo.toByteArray(), "UTF-8");
+                }
+                return code + "\n" + asciiEscape(text);
+            }
+            java.io.InputStream is = conn.getInputStream();
+            byte[] buf = new byte[2048];
+            int n;
+            while (!streamCancel && (n = is.read(buf)) > 0) {
+                synchronized (streamLock) { streamRaw.write(buf, 0, n); }
+            }
+            is.close();
+            return code + "\n";
+        } catch (Exception e) {
+            return "0\n" + asciiEscape(String.valueOf(e));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    // ===== Appunti =====
+    public void setClipboardText(final String s) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("palla", s));
+                } catch (Exception e) { }
+            }
+        });
+    }
+
+    public String getClipboardText() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()) {
+                android.content.ClipData cd = cm.getPrimaryClip();
+                if (cd != null && cd.getItemCount() > 0) {
+                    CharSequence t = cd.getItemAt(0).coerceToText(this);
+                    if (t != null) return t.toString();
+                }
+            }
+        } catch (Exception e) { }
+        return null;
+    }

@@ -13,6 +13,7 @@ struct ChatTurn {
 struct AiResult {
     bool ok = false;
     bool keyProblem = false;   // chiave non valida / senza permessi
+    bool cancelled = false;    // fermata dall'utente (STOP)
     int status = 0;            // ultimo codice HTTP
     std::string text;          // risposta del modello
     std::string error;         // messaggio d'errore leggibile (italiano)
@@ -27,6 +28,17 @@ AiResult GeminiGenerate(const std::string& apiKey, const std::vector<ChatTurn>& 
 
 // Verifica la chiave elencando i modelli disponibili. Bloccante: chiamare da un thread.
 AiResult GeminiCheckKey(const std::string& apiKey);
+
+// Streaming: testo del modello ricevuto finora (si chiama dal thread del gioco mentre il job gira).
+std::string AiStreamPartial();
+void AiBeginRequest();                             // azzera STOP e testo parziale (chiamare prima di avviare il job)
+void AiCancel();                                   // ferma la richiesta in corso (STOP)
+// Modalita': 0 Turbo (modello lite), 1 Veloce (flash, pensiero minimo), 2 Accurata (flash, pensiero basso).
+void AiSetMode(int mode); int AiGetMode();
+void AiSetModel(const std::string& m); std::string AiGetModel(); void AiForgetModel();   // modello ricordato tra le sessioni
+
+// Appunti (su Android tramite JNI; su PC usa raylib direttamente)
+void NativeClipboardSet(const std::string& text); std::string NativeClipboardGet();
 
 // Tastiera nativa Android (su Windows non fanno nulla).
 void OpenNativeInputDialog(const std::string& title, const std::string& initialText);

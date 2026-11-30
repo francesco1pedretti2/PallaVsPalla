@@ -207,8 +207,8 @@ Camera3D MakeArenaCamera(float shake) {
 static void DrawBallBody(const Camera3D& cam, const BallDef* def, const BallDef* fused, Vector2 p, float r, float angle, float look,
                          const Color* teamCol, float sqX, float sqY, float hitFlash, int blades, int shield, float time) {
     Color col = (hitFlash > 0.0f) ? Mixc(def->color, WHITE, 0.85f) : def->color;
-    const std::string& bid = def->id;
-    auto hasSkill = [&](const char* s) { return bid == s || def->visualStyle == s || (fused && (fused->id == s || fused->visualStyle == s)); };
+    const std::string& bid = def->ability();
+    auto hasSkill = [&](const char* s) { return bid == s || def->visualStyle == s || (fused && (fused->ability() == s || fused->visualStyle == s)); };
     float cy = r * sqY;
 
     // --- a terra: ombra morbida, anello squadra, aure ---
@@ -349,7 +349,7 @@ static void DrawSolids(const ArenaMatch& m, float t) {
 static void DrawFightersScene(const ArenaMatch& m, const Camera3D& cam, float t) {
     for (const auto& f : m.fighters) {
         if (f.hp <= 0) continue;
-        if (f.def->id == "snake" || (f.fusedDef && f.fusedDef->id == "snake"))
+        if (f.def->ability() == "snake" || (f.fusedDef && f.fusedDef->ability() == "snake"))
             for (size_t i = 3; i < f.tail.size(); i += 2) LSphere({ f.tail[i].x, 0.45f, f.tail[i].y }, { 0.42f, 0.42f, 0.42f }, { 16, 185, 129, 255 }, 0.9f, 0.5f, { 150, 255, 210, 255 });
         Color tc = (f.team == 0) ? Color{ 46, 229, 121, 255 } : Color{ 255, 72, 102, 255 };
         if (f.def->isDummy) {   // bersaglio a terra

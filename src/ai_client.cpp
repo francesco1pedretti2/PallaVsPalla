@@ -1,6 +1,10 @@
 #include "ai_client.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <functional>
+#include <map>
+#include <mutex>
 #include <cstdio>
 #include <cctype>
 #include <cstdlib>
@@ -122,24 +126,40 @@ std::string SanitizeApiKey(const std::string& raw) {
 }
 
 // ============================================================================
-//  HTTP (WinHTTP su Windows, HttpURLConnection via JNI su Android)
+// ============================================================================
+//  HTTP + streaming SSE. Windows: WinHTTP con sessione riutilizzata (niente nuovo handshake TLS a ogni richiesta).
+//  Android: HttpURLConnection via JNI. In streaming il testo arriva a pezzi e la UI lo mostra mentre Gemini scrive.
 // ============================================================================
 struct HttpResp { int status = 0; std::string body, err; };
 static const char* kHost = "generativelanguage.googleapis.com";
+static std::atomic<bool> g_cancel{false};
+static std::mutex g_streamMx; static std::string g_stream;      // SSE grezzo ricevuto finora (Windows e test)
+static std::atomic<int> g_mode{1};                               // 0 Turbo (lite) - 1 Veloce (flash, pensiero minimo) - 2 Accurata
+
+static void StreamReset() { std::lock_guard<std::mutex> lk(g_streamMx); g_stream.clear(); }
+static void StreamAppend(const char* d, size_t n) { std::lock_guard<std::mutex> lk(g_streamMx); g_stream.append(d, n); }
+
+#ifdef AI_TEST_HOOK
+static std::function<HttpResp(const char*, const std::string&, const std::string&, const std::string&, bool)> g_hook;
+#endif
 
 #ifdef _WIN32
-static HttpResp HttpCall(const char* method, const std::string& path, const std::string& key, const std::string& body) {
-    HttpResp r;
-    HINTERNET hS = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+static HINTERNET WinSession() {
+    static std::mutex mx; static HINTERNET s = nullptr; std::lock_guard<std::mutex> lk(mx);
+    if (!s) {
+        s = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (s) { DWORD protos = 0x00000800 | 0x00002000; WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos)); WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000); }
+    }
+    return s;
+}
+static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream) {
+    HttpResp r; HINTERNET hS = WinSession();
     if (!hS) { r.err = "WinHTTP non disponibile"; return r; }
-    DWORD protos = 0x00000800 | 0x00002000; // TLS 1.2 | TLS 1.3 (valori numerici: compatibili con SDK vecchi)
-    WinHttpSetOption(hS, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos));
-    WinHttpSetTimeouts(hS, 15000, 15000, 30000, 120000);
     std::wstring wHost(kHost, kHost + std::strlen(kHost)), wPath(path.begin(), path.end()), wMethod(method, method + std::strlen(method));
     HINTERNET hC = WinHttpConnect(hS, wHost.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!hC) { r.err = "connessione fallita"; WinHttpCloseHandle(hS); return r; }
+    if (!hC) { r.err = "connessione fallita"; return r; }
     HINTERNET hR = WinHttpOpenRequest(hC, wMethod.c_str(), wPath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (!hR) { r.err = "richiesta non creata"; WinHttpCloseHandle(hC); WinHttpCloseHandle(hS); return r; }
+    if (!hR) { r.err = "richiesta non creata"; WinHttpCloseHandle(hC); return r; }
     std::wstring hdr = L"Content-Type: application/json\r\nx-goog-api-key: " + std::wstring(key.begin(), key.end()) + L"\r\n";
     BOOL ok = WinHttpSendRequest(hR, hdr.c_str(), (DWORD)-1L, body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0)
               && WinHttpReceiveResponse(hR, nullptr);
@@ -150,42 +170,56 @@ static HttpResp HttpCall(const char* method, const std::string& path, const std:
     } else {
         DWORD code = 0, sz = sizeof(code);
         WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
-        r.status = (int)code;
-        DWORD avail = 0;
+        r.status = (int)code; bool toStream = stream && code == 200; DWORD avail = 0;
         while (WinHttpQueryDataAvailable(hR, &avail) && avail > 0) {
+            if (g_cancel.load()) { r.err = "annullato"; break; }
             std::string chunk(avail, '\0'); DWORD rd = 0;
             if (!WinHttpReadData(hR, &chunk[0], avail, &rd) || rd == 0) break;
-            r.body.append(chunk.data(), rd);
+            if (toStream) StreamAppend(chunk.data(), rd); else r.body.append(chunk.data(), rd);
         }
     }
-    WinHttpCloseHandle(hR); WinHttpCloseHandle(hC); WinHttpCloseHandle(hS);
+    WinHttpCloseHandle(hR); WinHttpCloseHandle(hC);
     return r;
 }
 #elif defined(__ANDROID__)
-static HttpResp HttpCall(const char* method, const std::string& path, const std::string& key, const std::string& body) {
-    HttpResp r;
-    struct android_app* app = GetAndroidApp();
-    if (!app || !app->activity || !app->activity->vm) { r.err = "JVM non attiva"; return r; }
-    JNIEnv* env = nullptr; bool att = false;
-    if (app->activity->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) {
-        if (app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) { r.err = "JNI non disponibile"; return r; } att = true;
-    }
-    jclass cls = env->GetObjectClass(app->activity->clazz);
-    jmethodID mid = env->GetStaticMethodID(cls, "callHttp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+static bool JvmEnv(JNIEnv*& env, bool& att, struct android_app*& app) {
+    app = GetAndroidApp(); att = false; env = nullptr;
+    if (!app || !app->activity || !app->activity->vm) return false;
+    if (app->activity->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) { if (app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false; att = true; }
+    return true;
+}
+static std::string JavaStaticString(const char* name) {   // metodo statico senza argomenti che ritorna String
+    JNIEnv* env; bool att; struct android_app* app; std::string out; if (!JvmEnv(env, att, app)) return out;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetStaticMethodID(cls, name, "()Ljava/lang/String;");
     if (env->ExceptionCheck()) env->ExceptionClear();
-    if (!mid) { r.err = "callHttp non trovato (patch Android mancante)"; }
+    if (mid) { jstring js = (jstring)env->CallStaticObjectMethod(cls, mid); if (env->ExceptionCheck()) env->ExceptionClear(); if (js) { const char* u = env->GetStringUTFChars(js, nullptr); if (u) { out = u; env->ReleaseStringUTFChars(js, u); } env->DeleteLocalRef(js); } }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread(); return out;
+}
+static void JavaStaticVoid(const char* name) {
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetStaticMethodID(cls, name, "()V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { env->CallStaticVoidMethod(cls, mid); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+}
+static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream) {
+    HttpResp r; JNIEnv* env; bool att; struct android_app* app;
+    if (!JvmEnv(env, att, app)) { r.err = "JVM non attiva"; return r; }
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = nullptr;
+    if (stream) mid = env->GetStaticMethodID(cls, "callHttpStream", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    else mid = env->GetStaticMethodID(cls, "callHttp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (!mid) { r.err = "metodo Java mancante (patch Android non applicata)"; }
     else {
         std::string url = std::string("https://") + kHost + path;
         jstring jm = env->NewStringUTF(method), ju = env->NewStringUTF(url.c_str()), jk = env->NewStringUTF(key.c_str()), jb = env->NewStringUTF(body.c_str());
-        jstring jr = (jstring)env->CallStaticObjectMethod(cls, mid, jm, ju, jk, jb);
+        jstring jr = stream ? (jstring)env->CallStaticObjectMethod(cls, mid, ju, jk, jb) : (jstring)env->CallStaticObjectMethod(cls, mid, jm, ju, jk, jb);
         if (env->ExceptionCheck()) { env->ExceptionClear(); r.err = "eccezione Java"; }
         else if (jr) {
             const char* u = env->GetStringUTFChars(jr, nullptr);
             if (u) {
-                std::string raw = u; env->ReleaseStringUTFChars(jr, u);
-                size_t nl = raw.find('\n');
-                if (nl != std::string::npos) { r.status = std::atoi(raw.substr(0, nl).c_str()); r.body = raw.substr(nl + 1); }
-                else r.err = "risposta non valida";
+                std::string raw = u; env->ReleaseStringUTFChars(jr, u); size_t nl = raw.find('\n');
+                if (nl != std::string::npos) { r.status = std::atoi(raw.substr(0, nl).c_str()); r.body = raw.substr(nl + 1); } else r.err = "risposta non valida";
                 if (r.status == 0 && r.err.empty()) r.err = r.body.empty() ? "nessuna risposta" : r.body.substr(0, 120);
             }
             env->DeleteLocalRef(jr);
@@ -196,13 +230,74 @@ static HttpResp HttpCall(const char* method, const std::string& path, const std:
     return r;
 }
 #else
-static HttpResp HttpCall(const char*, const std::string&, const std::string&, const std::string&) { HttpResp r; r.err = "piattaforma non supportata"; return r; }
+static HttpResp HttpCallPlat(const char*, const std::string&, const std::string&, const std::string&, bool) { HttpResp r; r.err = "piattaforma non supportata"; return r; }
 #endif
 
-// ============================================================================
+static HttpResp HttpCall(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream = false) {
+#ifdef AI_TEST_HOOK
+    if (g_hook) return g_hook(method, path, key, body, stream);
+#endif
+    return HttpCallPlat(method, path, key, body, stream);
+}
+
+// Estrae il testo del modello dagli eventi SSE ("data: {...}"). final=false: solo righe complete.
+static bool SseExtract(const std::string& raw, bool final, std::string& text, std::string& err) {
+    size_t pos = 0; bool any = false;
+    while (pos < raw.size()) {
+        size_t nl = raw.find('\n', pos); bool complete = nl != std::string::npos;
+        if (!complete && !final) break;
+        std::string line = raw.substr(pos, complete ? nl - pos : std::string::npos); pos = complete ? nl + 1 : raw.size();
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("data:", 0) != 0) continue;
+        size_t p = 5; while (p < line.size() && line[p] == ' ') p++;
+        std::string payload = line.substr(p); if (payload.empty() || payload == "[DONE]") continue;
+        JV ev; if (!ParseJson(payload, ev)) continue;
+        if (const JV* e = ev.Get("error")) { const JV* m = e->Get("message"); if (m && m->t == JV::Str) err = m->s.substr(0, 200); continue; }
+        if (const JV* pf = ev.Get("promptFeedback")) { const JV* br = pf->Get("blockReason"); if (br && br->t == JV::Str) err = "richiesta bloccata da Gemini (" + br->s + ")"; }
+        const JV* cands = ev.Get("candidates"); if (!cands || cands->t != JV::Arr || cands->a.empty()) continue;
+        const JV* content = cands->a[0].Get("content"); const JV* parts = content ? content->Get("parts") : nullptr;
+        if (parts && parts->t == JV::Arr) for (const JV& pt : parts->a) {
+            const JV* th = pt.Get("thought"); if (th && th->t == JV::Bool && th->b) continue;
+            const JV* t = pt.Get("text"); if (t && t->t == JV::Str) { text += t->s; any = true; }
+        }
+    }
+    return any;
+}
+
+std::string AiStreamPartial() {
+    std::string raw;
+#ifdef __ANDROID__
+    raw = JavaStaticString("peekStream");
+#else
+    { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; }
+#endif
+    std::string text, err; SseExtract(raw, false, text, err); return text;
+}
+void AiCancel() {
+    g_cancel.store(true);
+#ifdef __ANDROID__
+    JavaStaticVoid("cancelStream");
+#endif
+}
+// Da chiamare dal thread del gioco PRIMA di lanciare il job: azzera STOP e testo parziale in modo sincrono
+// (altrimenti si vedrebbe per un attimo la risposta precedente e uno STOP immediato andrebbe perso).
+void AiBeginRequest() {
+    g_cancel.store(false); StreamReset();
+#ifdef __ANDROID__
+    JavaStaticVoid("clearStream");
+#endif
+}
+void AiForgetModel();
+void AiSetMode(int m) { m = m < 0 ? 0 : (m > 2 ? 2 : m); if (g_mode.exchange(m) != m) AiForgetModel(); }
+int AiGetMode() { return g_mode.load(); }
+
 //  Scelta del modello: scoperta dinamica (i modelli Gemini vengono spenti spesso!)
 // ============================================================================
 static std::string g_model; // modello che ha funzionato l'ultima volta
+static std::mutex g_modelMx;
+void AiForgetModel() { std::lock_guard<std::mutex> lk(g_modelMx); g_model.clear(); }
+void AiSetModel(const std::string& m) { std::lock_guard<std::mutex> lk(g_modelMx); g_model = m; }
+std::string AiGetModel() { std::lock_guard<std::mutex> lk(g_modelMx); return g_model; }
 
 static std::string Lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 static bool Has(const std::string& s, const char* w) { return s.find(w) != std::string::npos; }
@@ -212,7 +307,7 @@ static std::string ErrMsg(const std::string& body) {
     std::string t = body.substr(0, 160); for (char& c : t) if (c == '\n' || c == '\r') c = ' '; return t;
 }
 
-static std::vector<std::string> RankModels(const JV& root) {
+static std::vector<std::string> RankModels(const JV& root, int mode) {
     struct C { std::string name; double score; };
     std::vector<C> list;
     const JV* models = root.Get("models");
@@ -229,7 +324,7 @@ static std::vector<std::string> RankModels(const JV& root) {
         bool lite = Has(low, "lite"), preview = Has(low, "preview") || Has(low, "exp"), alias = Has(low, "latest");
         double ver = 0; if (low.size() > 7 && std::isdigit((unsigned char)low[7])) ver = std::atof(low.c_str() + 7);
         double base = alias ? (lite ? 35.0 : 1000.0) : (lite ? (preview ? 20.0 : 40.0) : (preview ? 60.0 : 100.0));
-        double score = base + ver * 10.0;
+        double score = base + ver * 10.0; if (mode == 0 && lite) score += 1100.0;   // Turbo: prima i modelli lite
         if (!alias && low.size() > 4 && std::isdigit((unsigned char)low[low.size() - 1]) && std::isdigit((unsigned char)low[low.size() - 2])) score -= 3.0; // snapshot datati (-001)
         list.push_back({ name, score });
     }
@@ -250,7 +345,7 @@ static bool DiscoverModels(const std::string& key, AiResult& R, std::vector<std:
     R.status = h.status;
     if (h.status == 0) { R.error = "Nessuna connessione a Gemini (" + h.err + "). Controlla internet o il firewall."; return false; }
     if (h.status == 200) {
-        JV root; if (ParseJson(h.body, root)) out = RankModels(root);
+        JV root; if (ParseJson(h.body, root)) out = RankModels(root, g_mode.load());
         return true;
     }
     std::string msg = ErrMsg(h.body);
@@ -331,7 +426,8 @@ RULE: trig=EVERY act=BLACK_HOLE int="8" amt="4" x="ex" y="ey" dur="3" rad="3" sp
 RULE: trig=WHEN act=TIME_SCALE cond="hppct<35" amt="0" dur="2" once="1"
 )PROMPT";
 
-static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& turns, const std::string& curScript, const std::string& model) {
+// Varianti di "pensiero": 0 nessuna config, 1 budget 0, 2 livello minimal, 3 livello low, 4 budget 512.
+static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& turns, const std::string& curScript, int think) {
     std::string sys = std::string(kPromptA) + kPromptB;
     if (!curScript.empty()) sys += "\nPALLA ATTUALE (se l'utente chiede modifiche, parti da questa):\n" + curScript + "\n";
     std::string b = "{\"systemInstruction\":{\"parts\":[{\"text\":\"" + JsonEscapeAscii(sys) + "\"}]},\"contents\":[";
@@ -339,13 +435,29 @@ static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& tu
         if (i) b += ",";
         b += std::string("{\"role\":\"") + (turns[i].first ? "user" : "model") + "\",\"parts\":[{\"text\":\"" + JsonEscapeAscii(turns[i].second) + "\"}]}";
     }
-    b += "],\"generationConfig\":{\"maxOutputTokens\":8192";
-    if (model.rfind("gemini-2.5", 0) == 0) b += ",\"thinkingConfig\":{\"thinkingBudget\":0}"; // risposta rapida: niente "ragionamento" lungo
-    b += "}}";
-    return b;
+    b += std::string("],\"generationConfig\":{\"temperature\":0.8,\"maxOutputTokens\":") + (think == 0 ? "8192" : "2048");
+    switch (think) {
+        case 1: b += ",\"thinkingConfig\":{\"thinkingBudget\":0}"; break;
+        case 2: b += ",\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}"; break;
+        case 3: b += ",\"thinkingConfig\":{\"thinkingLevel\":\"low\"}"; break;
+        case 4: b += ",\"thinkingConfig\":{\"thinkingBudget\":512}"; break;
+        default: break;
+    }
+    return b + "}}";
 }
 
-// Estrae il testo (tutte le parti non-"thought") dalla prima candidata.
+static std::vector<int> ThinkOrder(const std::string& model, int mode) {
+    bool is25 = model.rfind("gemini-2.5", 0) == 0;
+    if (is25) return mode == 2 ? std::vector<int>{ 4, 1, 0 } : std::vector<int>{ 1, 0 };
+    return mode == 2 ? std::vector<int>{ 3, 2, 0 } : std::vector<int>{ 2, 1, 0 };
+}
+static bool ThinkErr(const std::string& msg) {
+    std::string l = Lower(msg);
+    return Has(l, "think") || Has(l, "budget") || Has(l, "level") || Has(l, "unknown name") || Has(l, "unsupported") || Has(l, "invalid json payload") || Has(l, "not supported");
+}
+static std::map<std::string, int> g_thinkOk;   // variante che ha funzionato per (modello, modalita')
+
+// Estrae il testo (tutte le parti non-"thought") dalla prima candidata (risposta NON in streaming).
 static bool ExtractReply(const std::string& body, std::string& text, std::string& whyEmpty) {
     JV root; if (!ParseJson(body, root)) { whyEmpty = "risposta non leggibile"; return false; }
     const JV* pf = root.Get("promptFeedback");
@@ -358,51 +470,70 @@ static bool ExtractReply(const std::string& body, std::string& text, std::string
         const JV* th = p.Get("thought"); if (th && th->t == JV::Bool && th->b) continue;
         const JV* t = p.Get("text"); if (t && t->t == JV::Str) text += t->s;
     }
-    if (text.empty()) {
-        const JV* fr = c0.Get("finishReason"); whyEmpty = std::string("risposta vuota") + ((fr && fr->t == JV::Str) ? " (" + fr->s + ")" : "");
-        return false;
-    }
+    if (text.empty()) { const JV* fr = c0.Get("finishReason"); whyEmpty = std::string("risposta vuota") + ((fr && fr->t == JV::Str) ? " (" + fr->s + ")" : ""); return false; }
     return true;
+}
+
+static void SleepMs(int ms) {   // attesa "a scatti": si interrompe subito se premi STOP
+    for (int t = 0; t < ms && !g_cancel.load(); t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
 
 AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn>& history, const std::string& curScript) {
     AiResult R; std::string key = SanitizeApiKey(apiKeyRaw);
     if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (o è troppo corta). Toccala in alto e incollala per intero."; return R; }
 
-    // Storia valida per Gemini: parte da "user", ruoli alternati, niente messaggi di errore.
+    // Storia valida per Gemini: parte da "user", ruoli alternati, niente errori, ultimi turni soltanto (la palla attuale viaggia a parte).
     std::vector<std::pair<bool, std::string>> turns;
     for (const auto& t : history) {
         if (t.isError || t.text.empty()) continue;
         if (turns.empty() && !t.isUser) continue;
         if (!turns.empty() && turns.back().first == t.isUser) turns.back().second += "\n" + t.text; else turns.push_back({ t.isUser, t.text });
     }
-    while (turns.size() > 14) turns.erase(turns.begin());
+    while (turns.size() > 7) turns.erase(turns.begin());
     while (!turns.empty() && !turns.front().first) turns.erase(turns.begin());
     if (turns.empty() || !turns.back().first) { R.error = "Scrivi prima cosa deve fare la palla."; return R; }
 
-    std::vector<std::string> cands; bool discovered = false;
-    if (!g_model.empty()) cands.push_back(g_model); else cands.push_back("gemini-flash-latest");
-    std::string lastErr = "nessun modello disponibile";
-    int attempts = 0;
-    for (size_t i = 0; i < cands.size() && attempts < 10; i++) {
+    int mode = g_mode.load();
+    std::vector<std::string> cands; bool discovered = false; { std::string cached = AiGetModel(); cands.push_back(!cached.empty() ? cached : (mode == 0 ? "gemini-flash-lite-latest" : "gemini-flash-latest")); }
+    std::string lastErr = "nessun modello disponibile"; int attempts = 0;
+    auto cancelled = [&]() { if (!g_cancel.load()) return false; R.cancelled = true; R.error = "Annullato"; return true; };
+
+    for (size_t i = 0; i < cands.size() && attempts < 14; i++) {
         const std::string model = cands[i];
-        for (int retry = 0; retry < 2; retry++) {
-            attempts++;
-            HttpResp h = HttpCall("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, model));
-            R.status = h.status;
-            if (h.status == 0) { R.error = "Nessuna connessione a Gemini (" + h.err + "). Controlla internet o il firewall."; return R; }
-            if (h.status == 200) {
-                std::string text, why;
-                if (ExtractReply(h.body, text, why)) { R.ok = true; R.text = text; R.model = model; g_model = model; return R; }
-                lastErr = why; if (Has(why, "bloccata")) { R.error = "Gemini: " + why; return R; }
-                break;
+        std::vector<int> order = ThinkOrder(model, mode); std::string ck = model + "|" + std::to_string(mode);
+        auto okIt = g_thinkOk.find(ck); if (okIt != g_thinkOk.end()) { order.erase(std::remove(order.begin(), order.end(), okIt->second), order.end()); order.insert(order.begin(), okIt->second); }
+        bool modelDone = false;
+        for (size_t vi = 0; vi < order.size() && !modelDone; vi++) {
+            int think = order[vi];
+            for (int retry = 0; retry < 3; retry++) {
+                if (cancelled()) return R;
+                attempts++; StreamReset();
+                HttpResp h = HttpCall("POST", "/v1beta/models/" + model + ":streamGenerateContent?alt=sse", key, BuildBody(turns, curScript, think), true);
+                R.status = h.status; if (cancelled()) return R;
+                if (h.status == 0) {
+                    if (retry < 2) { SleepMs(700); continue; }   // ritenta: le cadute di rete momentanee sono comuni sul telefono
+                    R.error = "Nessuna connessione a Gemini (" + h.err + "). Controlla internet o il firewall."; return R;
+                }
+                if (h.status == 200) {
+                    std::string raw; { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; }
+                    std::string text, err; bool any = SseExtract(raw, true, text, err);
+                    if (any && !text.empty()) { R.ok = true; R.text = text; R.model = model; AiSetModel(model); g_thinkOk[ck] = think; return R; }
+                    if (Has(err, "bloccata")) { R.error = "Gemini: " + err; return R; }
+                    // flusso vuoto: ultima spiaggia, richiesta normale (non in streaming)
+                    HttpResp h2 = HttpCall("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think), false);
+                    if (cancelled()) return R;
+                    std::string t2, why; if (h2.status == 200 && ExtractReply(h2.body, t2, why)) { R.ok = true; R.text = t2; R.model = model; R.status = 200; AiSetModel(model); g_thinkOk[ck] = think; return R; }
+                    lastErr = err.empty() ? (why.empty() ? "risposta vuota" : why) : err; if (Has(why, "bloccata")) { R.error = "Gemini: " + why; return R; }
+                    modelDone = true; break;
+                }
+                std::string msg = ErrMsg(h.body);
+                if (h.status == 400 && think != 0 && ThinkErr(msg)) break;      // questo modello non accetta questa config di pensiero: prossima variante
+                if (h.status == 401 || h.status == 403 || (h.status == 400 && (Has(Lower(msg), "api key") || Has(Lower(msg), "api_key")))) { R.keyProblem = true; R.error = AuthMessage(h.status, msg); return R; }
+                lastErr = "HTTP " + std::to_string(h.status) + ": " + msg;
+                if (h.status == 404) { if (model == AiGetModel()) AiForgetModel(); modelDone = true; break; }
+                if ((h.status == 429 || h.status >= 500) && retry < 2) { SleepMs(1200); continue; }
+                modelDone = true; break;
             }
-            std::string msg = ErrMsg(h.body);
-            if (h.status == 401 || h.status == 403 || (h.status == 400 && (Has(Lower(msg), "api key") || Has(Lower(msg), "api_key")))) { R.keyProblem = true; R.error = AuthMessage(h.status, msg); return R; }
-            lastErr = "HTTP " + std::to_string(h.status) + ": " + msg;
-            if (h.status == 404) { if (model == g_model) g_model.clear(); break; }
-            if ((h.status == 429 || h.status >= 500) && retry == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(1800)); continue; }
-            break;
         }
         if (i + 1 >= cands.size() && !discovered) {
             discovered = true; std::vector<std::string> found;
@@ -421,7 +552,7 @@ AiResult GeminiCheckKey(const std::string& apiKeyRaw) {
     std::vector<std::string> found;
     if (!DiscoverModels(key, R, found)) return R;
     if (found.empty()) { R.error = "La chiave funziona ma non vedo modelli Gemini Flash disponibili."; return R; }
-    R.ok = true; R.model = found[0]; if (g_model.empty()) g_model = found[0];
+    R.ok = true; R.model = found[0]; if (AiGetModel().empty()) AiSetModel(found[0]);
     return R;
 }
 
@@ -471,4 +602,36 @@ bool PollNativeInputDialog(std::string& outText) {
 #else
     (void)outText; return false;
 #endif
+}
+
+// ============================================================================
+//  Appunti (raylib su Android non li supporta: ponte JNI verso ClipboardManager)
+// ============================================================================
+static std::string Utf8Bmp(const std::string& s) {   // JNI non accetta UTF-8 a 4 byte (emoji): le togliamo
+    std::string o; o.reserve(s.size());
+    for (size_t i = 0; i < s.size();) { unsigned char c = (unsigned char)s[i]; size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; if (n == 4) { i += n; continue; } o.append(s, i, n); i += n; }
+    return o;
+}
+void NativeClipboardSet(const std::string& text) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "setClipboardText", "(Ljava/lang/String;)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { std::string safe = Utf8Bmp(text); jstring js = env->NewStringUTF(safe.c_str()); env->CallVoidMethod(app->activity->clazz, mid, js); if (env->ExceptionCheck()) env->ExceptionClear(); env->DeleteLocalRef(js); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)text;
+#endif
+}
+std::string NativeClipboardGet() {
+    std::string out;
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return out;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "getClipboardText", "()Ljava/lang/String;");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { jstring js = (jstring)env->CallObjectMethod(app->activity->clazz, mid); if (env->ExceptionCheck()) env->ExceptionClear();
+        if (js) { const char* u = env->GetStringUTFChars(js, nullptr); if (u) { out = u; env->ReleaseStringUTFChars(js, u); } env->DeleteLocalRef(js); } }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#endif
+    return out;
 }
