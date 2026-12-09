@@ -43,14 +43,15 @@ struct ParsedBallScript {
     bool ok=false; std::string chatMsg, name; Rarity rarity=Rarity::Ultra;
     int hp=130, dmg=10; float speed=1.0f, size=1.15f;
     Color color={34,211,238,255}; std::string style="none";
-    float regen=0, lifesteal=0, power=1.0f; int shield=0, reflect=0;   // opzionali (righe REGEN/SHIELD/REFLECT/LIFESTEAL)
+    float regen=0, lifesteal=0, power=1.0f; int shield=0, reflect=0;
     std::vector<ScriptRule> rules;
-    std::vector<std::string> warnings;   // regole scartate (azione/trigger sconosciuti)
+    std::vector<std::string> warnings;
 };
 
 ParsedBallScript ParseAIScript(const std::string& raw);
-std::string RulesToText(const std::vector<ScriptRule>& rules);   // righe "RULE: trig=... act=..." (stesso formato dell'AI)
-std::string RuleSummary(const ScriptRule& r);                       // riassunto leggibile in italiano
+std::string RulesToText(const std::vector<ScriptRule>& rules);
+std::string RulesToPython(const std::vector<ScriptRule>& rules);
+std::string RuleSummary(const ScriptRule& r);
 std::string SerializeScriptRules(const std::vector<ScriptRule>& rules);
 std::vector<ScriptRule> DeserializeScriptRules(const std::string& block);
 #endif

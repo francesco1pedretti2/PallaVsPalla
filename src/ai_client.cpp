@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <functional>
 #include <map>
 #include <mutex>
 #include <cstdio>
@@ -16,16 +15,15 @@
 #define NOMINMAX
 #include <windows.h>
 #include <winhttp.h>
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
 #elif defined(__ANDROID__)
 #include "raymob.h"
 #include <jni.h>
 #endif
 
-// ============================================================================
-//  JSON: scrittura (solo ASCII, cosi' JNI/WinHTTP non vedono mai UTF-8 "strano")
-// ============================================================================
 static void AppendU16(std::string& o, unsigned v) { char b[8]; std::snprintf(b, sizeof(b), "\\u%04x", v & 0xFFFF); o += b; }
-
 static std::string JsonEscapeAscii(const std::string& s) {
     std::string out; out.reserve(s.size() + 16);
     for (size_t i = 0; i < s.size();) {
@@ -48,9 +46,6 @@ static std::string JsonEscapeAscii(const std::string& s) {
     return out;
 }
 
-// ============================================================================
-//  JSON: lettura (parser completo, con \uXXXX e coppie surrogate)
-// ============================================================================
 struct JV {
     enum T { Null, Bool, Num, Str, Arr, Obj } t = Null;
     bool b = false; double n = 0; std::string s;
@@ -113,9 +108,6 @@ struct JParser {
 };
 static bool ParseJson(const std::string& s, JV& out) { JParser jp{ s.data(), s.data() + s.size() }; bool ok = jp.val(out, 0); return ok && !jp.fail; }
 
-// ============================================================================
-//  Chiave API
-// ============================================================================
 static bool KeyCh(char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.'; }
 std::string SanitizeApiKey(const std::string& raw) {
     std::vector<std::string> toks; std::string cur;
@@ -125,34 +117,27 @@ std::string SanitizeApiKey(const std::string& raw) {
     return best;
 }
 
-// ============================================================================
-// ============================================================================
-//  HTTP + streaming SSE. Windows: WinHTTP con sessione riutilizzata (niente nuovo handshake TLS a ogni richiesta).
-//  Android: HttpURLConnection via JNI. In streaming il testo arriva a pezzi e la UI lo mostra mentre Gemini scrive.
-// ============================================================================
 struct HttpResp { int status = 0; std::string body, err; };
 static const char* kHost = "generativelanguage.googleapis.com";
 static std::atomic<bool> g_cancel{false};
-static std::mutex g_streamMx; static std::string g_stream;      // SSE grezzo ricevuto finora (Windows e test)
-static std::atomic<int> g_mode{1};                               // 0 Turbo (lite) - 1 Veloce (flash, pensiero minimo) - 2 Accurata
-
-static void StreamReset() { std::lock_guard<std::mutex> lk(g_streamMx); g_stream.clear(); }
-static void StreamAppend(const char* d, size_t n) { std::lock_guard<std::mutex> lk(g_streamMx); g_stream.append(d, n); }
-
-#ifdef AI_TEST_HOOK
-static std::function<HttpResp(const char*, const std::string&, const std::string&, const std::string&, bool)> g_hook;
-#endif
+static std::atomic<int> g_mode{1}; // 0 Turbo, 1 Veloce, 2 Accurata, 3 Locale (Offline)
 
 #ifdef _WIN32
 static HINTERNET WinSession() {
     static std::mutex mx; static HINTERNET s = nullptr; std::lock_guard<std::mutex> lk(mx);
     if (!s) {
-        s = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (s) { DWORD protos = 0x00000800 | 0x00002000; WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos)); WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000); }
+        s = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!s) s = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (s) {
+            WinHttpSetTimeouts(s, 8000, 8000, 15000, 28000);
+#ifdef WINHTTP_OPTION_DECOMPRESSION
+            DWORD dec = 3; WinHttpSetOption(s, WINHTTP_OPTION_DECOMPRESSION, &dec, sizeof(dec));
+#endif
+        }
     }
     return s;
 }
-static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream) {
+static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body) {
     HttpResp r; HINTERNET hS = WinSession();
     if (!hS) { r.err = "WinHTTP non disponibile"; return r; }
     std::wstring wHost(kHost, kHost + std::strlen(kHost)), wPath(path.begin(), path.end()), wMethod(method, method + std::strlen(method));
@@ -165,17 +150,17 @@ static HttpResp HttpCallPlat(const char* method, const std::string& path, const 
               && WinHttpReceiveResponse(hR, nullptr);
     if (!ok) {
         DWORD ec = GetLastError(); char b[96];
-        std::snprintf(b, sizeof(b), "errore di rete WinHTTP %lu%s", (unsigned long)ec, ec == 12002 ? " (timeout)" : (ec == 12007 || ec == 12029) ? " (nessuna connessione)" : "");
+        std::snprintf(b, sizeof(b), "WinHTTP %lu%s", (unsigned long)ec, ec == 12002 ? " (timeout)" : (ec == 12007 || ec == 12029) ? " (DNS/rete)" : "");
         r.err = b;
     } else {
         DWORD code = 0, sz = sizeof(code);
         WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
-        r.status = (int)code; bool toStream = stream && code == 200; DWORD avail = 0;
+        r.status = (int)code; DWORD avail = 0;
         while (WinHttpQueryDataAvailable(hR, &avail) && avail > 0) {
             if (g_cancel.load()) { r.err = "annullato"; break; }
             std::string chunk(avail, '\0'); DWORD rd = 0;
             if (!WinHttpReadData(hR, &chunk[0], avail, &rd) || rd == 0) break;
-            if (toStream) StreamAppend(chunk.data(), rd); else r.body.append(chunk.data(), rd);
+            r.body.append(chunk.data(), rd);
         }
     }
     WinHttpCloseHandle(hR); WinHttpCloseHandle(hC);
@@ -188,39 +173,31 @@ static bool JvmEnv(JNIEnv*& env, bool& att, struct android_app*& app) {
     if (app->activity->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) { if (app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false; att = true; }
     return true;
 }
-static std::string JavaStaticString(const char* name) {   // metodo statico senza argomenti che ritorna String
+static std::string JavaStaticString(const char* name) {
     JNIEnv* env; bool att; struct android_app* app; std::string out; if (!JvmEnv(env, att, app)) return out;
     jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetStaticMethodID(cls, name, "()Ljava/lang/String;");
     if (env->ExceptionCheck()) env->ExceptionClear();
     if (mid) { jstring js = (jstring)env->CallStaticObjectMethod(cls, mid); if (env->ExceptionCheck()) env->ExceptionClear(); if (js) { const char* u = env->GetStringUTFChars(js, nullptr); if (u) { out = u; env->ReleaseStringUTFChars(js, u); } env->DeleteLocalRef(js); } }
     env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread(); return out;
 }
-static void JavaStaticVoid(const char* name) {
-    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
-    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetStaticMethodID(cls, name, "()V");
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    if (mid) { env->CallStaticVoidMethod(cls, mid); if (env->ExceptionCheck()) env->ExceptionClear(); }
-    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
-}
-static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream) {
+static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body) {
     HttpResp r; JNIEnv* env; bool att; struct android_app* app;
     if (!JvmEnv(env, att, app)) { r.err = "JVM non attiva"; return r; }
-    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = nullptr;
-    if (stream) mid = env->GetStaticMethodID(cls, "callHttpStream", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
-    else mid = env->GetStaticMethodID(cls, "callHttp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    jclass cls = env->GetObjectClass(app->activity->clazz);
+    jmethodID mid = env->GetStaticMethodID(cls, "callHttp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     if (env->ExceptionCheck()) env->ExceptionClear();
-    if (!mid) { r.err = "metodo Java mancante (patch Android non applicata)"; }
+    if (!mid) { r.err = "metodo Java mancante"; }
     else {
         std::string url = std::string("https://") + kHost + path;
         jstring jm = env->NewStringUTF(method), ju = env->NewStringUTF(url.c_str()), jk = env->NewStringUTF(key.c_str()), jb = env->NewStringUTF(body.c_str());
-        jstring jr = stream ? (jstring)env->CallStaticObjectMethod(cls, mid, ju, jk, jb) : (jstring)env->CallStaticObjectMethod(cls, mid, jm, ju, jk, jb);
+        jstring jr = (jstring)env->CallStaticObjectMethod(cls, mid, jm, ju, jk, jb);
         if (env->ExceptionCheck()) { env->ExceptionClear(); r.err = "eccezione Java"; }
         else if (jr) {
             const char* u = env->GetStringUTFChars(jr, nullptr);
             if (u) {
                 std::string raw = u; env->ReleaseStringUTFChars(jr, u); size_t nl = raw.find('\n');
                 if (nl != std::string::npos) { r.status = std::atoi(raw.substr(0, nl).c_str()); r.body = raw.substr(nl + 1); } else r.err = "risposta non valida";
-                if (r.status == 0 && r.err.empty()) r.err = r.body.empty() ? "nessuna risposta" : r.body.substr(0, 120);
+                if (r.status == 0 && r.err.empty()) r.err = r.body.empty() ? "nessuna risposta" : r.body.substr(0, 140);
             }
             env->DeleteLocalRef(jr);
         }
@@ -230,70 +207,17 @@ static HttpResp HttpCallPlat(const char* method, const std::string& path, const 
     return r;
 }
 #else
-static HttpResp HttpCallPlat(const char*, const std::string&, const std::string&, const std::string&, bool) { HttpResp r; r.err = "piattaforma non supportata"; return r; }
+static HttpResp HttpCallPlat(const char*, const std::string&, const std::string&, const std::string&) { HttpResp r; r.err = "piattaforma non supportata"; return r; }
 #endif
 
-static HttpResp HttpCall(const char* method, const std::string& path, const std::string& key, const std::string& body, bool stream = false) {
-#ifdef AI_TEST_HOOK
-    if (g_hook) return g_hook(method, path, key, body, stream);
-#endif
-    return HttpCallPlat(method, path, key, body, stream);
-}
-
-// Estrae il testo del modello dagli eventi SSE ("data: {...}"). final=false: solo righe complete.
-static bool SseExtract(const std::string& raw, bool final, std::string& text, std::string& err) {
-    size_t pos = 0; bool any = false;
-    while (pos < raw.size()) {
-        size_t nl = raw.find('\n', pos); bool complete = nl != std::string::npos;
-        if (!complete && !final) break;
-        std::string line = raw.substr(pos, complete ? nl - pos : std::string::npos); pos = complete ? nl + 1 : raw.size();
-        while (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("data:", 0) != 0) continue;
-        size_t p = 5; while (p < line.size() && line[p] == ' ') p++;
-        std::string payload = line.substr(p); if (payload.empty() || payload == "[DONE]") continue;
-        JV ev; if (!ParseJson(payload, ev)) continue;
-        if (const JV* e = ev.Get("error")) { const JV* m = e->Get("message"); if (m && m->t == JV::Str) err = m->s.substr(0, 200); continue; }
-        if (const JV* pf = ev.Get("promptFeedback")) { const JV* br = pf->Get("blockReason"); if (br && br->t == JV::Str) err = "richiesta bloccata da Gemini (" + br->s + ")"; }
-        const JV* cands = ev.Get("candidates"); if (!cands || cands->t != JV::Arr || cands->a.empty()) continue;
-        const JV* content = cands->a[0].Get("content"); const JV* parts = content ? content->Get("parts") : nullptr;
-        if (parts && parts->t == JV::Arr) for (const JV& pt : parts->a) {
-            const JV* th = pt.Get("thought"); if (th && th->t == JV::Bool && th->b) continue;
-            const JV* t = pt.Get("text"); if (t && t->t == JV::Str) { text += t->s; any = true; }
-        }
-    }
-    return any;
-}
-
-std::string AiStreamPartial() {
-    std::string raw;
-#ifdef __ANDROID__
-    raw = JavaStaticString("peekStream");
-#else
-    { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; }
-#endif
-    std::string text, err; SseExtract(raw, false, text, err); return text;
-}
-void AiCancel() {
-    g_cancel.store(true);
-#ifdef __ANDROID__
-    JavaStaticVoid("cancelStream");
-#endif
-}
-// Da chiamare dal thread del gioco PRIMA di lanciare il job: azzera STOP e testo parziale in modo sincrono
-// (altrimenti si vedrebbe per un attimo la risposta precedente e uno STOP immediato andrebbe perso).
-void AiBeginRequest() {
-    g_cancel.store(false); StreamReset();
-#ifdef __ANDROID__
-    JavaStaticVoid("clearStream");
-#endif
-}
+std::string AiStreamPartial() { return ""; }
+void AiCancel() { g_cancel.store(true); }
+void AiBeginRequest() { g_cancel.store(false); }
 void AiForgetModel();
-void AiSetMode(int m) { m = m < 0 ? 0 : (m > 2 ? 2 : m); if (g_mode.exchange(m) != m) AiForgetModel(); }
+void AiSetMode(int m) { m = m < 0 ? 0 : (m > 3 ? 3 : m); int prev = g_mode.exchange(m); if (prev != m && m < 3) AiForgetModel(); }
 int AiGetMode() { return g_mode.load(); }
 
-//  Scelta del modello: scoperta dinamica (i modelli Gemini vengono spenti spesso!)
-// ============================================================================
-static std::string g_model; // modello che ha funzionato l'ultima volta
+static std::string g_model;
 static std::mutex g_modelMx;
 void AiForgetModel() { std::lock_guard<std::mutex> lk(g_modelMx); g_model.clear(); }
 void AiSetModel(const std::string& m) { std::lock_guard<std::mutex> lk(g_modelMx); g_model = m; }
@@ -324,8 +248,8 @@ static std::vector<std::string> RankModels(const JV& root, int mode) {
         bool lite = Has(low, "lite"), preview = Has(low, "preview") || Has(low, "exp"), alias = Has(low, "latest");
         double ver = 0; if (low.size() > 7 && std::isdigit((unsigned char)low[7])) ver = std::atof(low.c_str() + 7);
         double base = alias ? (lite ? 35.0 : 1000.0) : (lite ? (preview ? 20.0 : 40.0) : (preview ? 60.0 : 100.0));
-        double score = base + ver * 10.0; if (mode == 0 && lite) score += 1100.0;   // Turbo: prima i modelli lite
-        if (!alias && low.size() > 4 && std::isdigit((unsigned char)low[low.size() - 1]) && std::isdigit((unsigned char)low[low.size() - 2])) score -= 3.0; // snapshot datati (-001)
+        double score = base + ver * 10.0; if (mode == 0 && lite) score += 1100.0;
+        if (!alias && low.size() > 4 && std::isdigit((unsigned char)low[low.size() - 1]) && std::isdigit((unsigned char)low[low.size() - 2])) score -= 3.0;
         list.push_back({ name, score });
     }
     std::sort(list.begin(), list.end(), [](const C& a, const C& b) { return a.score > b.score; });
@@ -334,14 +258,12 @@ static std::vector<std::string> RankModels(const JV& root, int mode) {
 }
 
 static std::string NetErrText(const std::string& err) {
-    std::string l = Lower(err), head;
-    if (!NativeOnline()) return "Il telefono è offline: controlla Wi-Fi o dati mobili e riprova.";
-    if (Has(l, "unknownhost") || Has(l, "unable to resolve") || Has(l, "nodename") || Has(l, "12007")) head = "Il telefono non riesce a raggiungere Gemini (DNS)";
-    else if (Has(l, "timeout") || Has(l, "timed out") || Has(l, "12002")) head = "Gemini non ha risposto in tempo";
-    else if (Has(l, "ssl") || Has(l, "certificate") || Has(l, "handshake") || Has(l, "trust")) head = "Errore di sicurezza della connessione (controlla data e ora del telefono)";
-    else if (Has(l, "reset") || Has(l, "broken pipe") || Has(l, "unexpected end") || Has(l, "eof") || Has(l, "closed")) head = "La connessione si è interrotta";
-    else head = "Errore di rete";
-    return head + " [" + err.substr(0, 110) + "]. Premi \"Test rete\" per i dettagli.";
+    std::string l = Lower(err), head = "Connessione a Gemini non riuscita";
+    if (Has(l, "unknownhost") || Has(l, "unable to resolve") || Has(l, "nodename") || Has(l, "12007")) head = "Impossibile risolvere il server Gemini (DNS)";
+    else if (Has(l, "timeout") || Has(l, "timed out") || Has(l, "12002")) head = "Gemini non ha risposto in tempo (timeout)";
+    else if (Has(l, "ssl") || Has(l, "certificate") || Has(l, "handshake") || Has(l, "trust")) head = "Errore certificato/TLS (verifica data e ora)";
+    else if (Has(l, "reset") || Has(l, "broken pipe") || Has(l, "eof") || Has(l, "closed")) head = "Connessione interrotta dal server o dalla rete";
+    return head + " [" + err.substr(0, 110) + "]. Puoi passare a Modo: Locale (Offline) per creare subito senza internet!";
 }
 
 static std::string AuthMessage(int status, const std::string& msg) {
@@ -350,9 +272,8 @@ static std::string AuthMessage(int status, const std::string& msg) {
     return "La API Key non ha i permessi necessari (403): " + msg;
 }
 
-// Elenca i modelli disponibili con questa chiave. Ritorna false e riempie R se la chiave e' il problema.
 static bool DiscoverModels(const std::string& key, AiResult& R, std::vector<std::string>& out) {
-    HttpResp h = HttpCall("GET", "/v1beta/models?pageSize=200", key, "");
+    HttpResp h = HttpCallPlat("GET", "/v1beta/models?pageSize=100", key, "");
     R.status = h.status;
     if (h.status == 0) { R.error = NetErrText(h.err); return false; }
     if (h.status == 200) {
@@ -364,119 +285,78 @@ static bool DiscoverModels(const std::string& key, AiResult& R, std::vector<std:
     R.error = "Errore Gemini (HTTP " + std::to_string(h.status) + "): " + msg; return false;
 }
 
-// ============================================================================
-//  Prompt di sistema
-// ============================================================================
-static const char* kPromptA = R"PROMPT(Sei l'AI Creator di "Palla VS Palla 3D": battaglie tra palline che rimbalzano in un'arena quadrata vista dall'alto. L'utente descrive una palla, tu la progetti con statistiche e regole in un formato testuale RIGIDO.
-
-FORMATO (obbligatorio): rispondi SOLO con queste righe, una per riga, senza markdown, senza ```, senza altro testo. Ad ogni richiesta (anche modifiche) riscrivi la palla COMPLETA aggiornata.
-CHAT: <1-2 frasi in italiano che spiegano cosa fa la palla>
-NAME: <nome breve, max 22 caratteri>
+static const char* kPromptA = R"PROMPT(Sei l'AI Creator di "Palla VS Palla 3D": arena 14x14 (x,y da -7 a +7), battaglie tra palline 3D.
+Rispondi SOLO con queste righe pure (niente markdown, niente ```):
+CHAT: <1 frase in italiano>
+NAME: <nome max 22 char>
 RARITY: <RARO|SUPER RARO|EPICO|MITICO|LEGGENDARIO|ULTRA>
 HP: <100..500>
-DMG: <0..200>   (danno da contatto, 0 = nessuno)
+DMG: <0..200>
 SPEED: <0.3..3.0>
 SIZE: <0.6..2.0>
-REGEN: <0..100>      (HP al secondo, facoltativa)
-SHIELD: <0..2000>    (scudo iniziale, facoltativa)
-REFLECT: <0..200>    (danno riflesso a chi ti colpisce, facoltativa)
-LIFESTEAL: <0..100>  (% del danno inflitto che ti cura, facoltativa)
+REGEN: <0..100>
+SHIELD: <0..2000>
+REFLECT: <0..200>
+LIFESTEAL: <0..100>
 COLOR: <R,G,B>
 STYLE: <none|blade|axe|spear|mg|orbit|cactus|lightwing|shackles|zone>
-RULE: trig=<TRIG> act=<ACT> [parametri]   (da 1 a 10 righe RULE)
+RULE: trig=<TRIG> act=<ACT> [parametri]   (1..10 righe)
 
-I parametri di RULE sono chiave=valore. Valori SEMPRE tra virgolette doppie e possono essere espressioni matematiche con le variabili. Chiavi: cond int amt dur cnt x y ang spd rad w h target str var bnc rep home pierce once track ign.
-Predefiniti: cond="1" int="1.5" amt="10" dur="3" cnt="1" x="x" y="y" ang="angle" spd="12" rad="2.5" w="3" h="0.6" target=nearest str=dmg var=0 bnc=0 rep=1 home=0 pierce=0 once=0 track=1 ign=0.
-
-ARENA: coordinate da -7 a +7 su x e y (14x14). Le palle partono a x=-3.8 (alleato) e x=+3.8 (nemico) e rimbalzano a 9-14 unita/s. Angoli in radianti (0 = destra). "angle" e' l'angolo verso il nemico piu' vicino.
-
-TRIGGER: ON_START (una volta a inizio round) | EVERY (ogni int secondi, minimo 0.15) | ON_FRAME (ogni frame: solo cose leggere, MAI danni) | ON_WALL (rimbalzo sul muro) | ON_HIT (colpisce un nemico a contatto) | ON_HURT (subisce danno) | ON_KILL (uccide un nemico) | WHEN (quando cond diventa vera; usa once=1 per effetti singoli).
+Parametri RULE: cond int amt dur cnt x y ang spd rad w h target str var bnc rep home pierce once track ign.
+TRIG: ON_START | EVERY | ON_FRAME | ON_WALL | ON_HIT | ON_HURT | ON_KILL | WHEN.
 )PROMPT";
 
-static const char* kPromptB = R"PROMPT(AZIONI:
-PROJ: spara cnt proiettili verso ang con velocita spd, danno amt, raggio rad (0.1-0.6), bnc rimbalzi sui muri, home=1 inseguono, pierce=1 trapassano.
-LASER: cnt raggi verso ang, danno amt, bnc rimbalzi (0-6).
-ULTRA_BEAM: raggio continuo per dur secondi, danno amt a tick, bnc rimbalzi, track=1 segue il nemico (0 = ruota).
-BLACK_HOLE: in (x,y), dur secondi, raggio rad, danno amt a tick, spd = forza di attrazione.
-WALL_BARRIER: muro temporaneo centrato in (x,y), dimensioni w h, dur, bnc=1 riflette i proiettili.
-GRAVITY_FLIP: per dur secondi accelera i nemici di (x,y) (es. x="0" y="9"); target=all colpisce anche te.
-TIME_SCALE: per dur secondi i nemici vanno a velocita amt (0 = tempo fermo, 1 = normale); target=all colpisce anche te.
-TELEPORT: va in (x,y), oppure target=behind per apparire dietro al nemico.
-DASH: scatto verso ang con velocita spd. INVERT_VEL: target=self|enemy. STUN / SLOW: dur. POISON: dur e amt (danno/s).
-DAMAGE: amt al nemico (target=all per tutti, ign=1 ignora lo scudo). HEAL: amt. STEAL_HP: danneggia e ti cura di amt. STEAL_ABILITY: copia le regole del nemico (usa once=1).
-EXPLODE e SHOCKWAVE: danno amt in area rad attorno a te. FREEZE_PROJ: distrugge i proiettili nemici.
-SPAWN_MINION: cnt mini-cloni (max 3), amt = loro HP. SPAWN_TURRET: torretta con danno amt per dur secondi.
-HAZARD: str=web|darkweb|frost|acid|shackle|dice|spike|bomb in (x,y), raggio rad, durata dur, valore amt.
-PULL / PUSH: tira o spinge il nemico con velocita spd. SET_POS: x y. SET_VEL: x y = velocita. DRAW_FX: str = testo sopra la palla.
-SET_VAR: var=0..5 amt=valore. ADD_STAT: str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect e amt = variazione.
-
-VARIABILI: hp maxhp hppct dmg speed r x y vx vy blades shield ehp emaxhp ehppct ex ey evx evy er dist angle time bounces hits hurts ax ay aw ah allies enemies i v0..v5 pi rand sin cos abs sqrt min max clamp floor ceil round sign pow atan2 lerp rand(a,b). Operatori: + - * / % ^ < > <= >= == != && || !
-
-BILANCIAMENTO: HP 90-160 e DMG 4-12 per palle normali (la vita sta sempre tra 100 e 500); proiettili 4-14 di danno; effetti enormi (buco nero, tempo fermo, raggio ultra) solo con int>=6 oppure WHEN con once=1. La rarita riflette la potenza: RARO debole ... ULTRA fortissima. Colori vivaci e diversi tra loro.
-
-ESEMPIO 1 (utente: "spara 3 proiettili a ventaglio ogni 2 secondi e diventa veloce con poca vita"):
-CHAT: Spara 3 proiettili a ventaglio ogni 2 secondi e, sotto il 30% di vita, scatta in una corsa furiosa.
-NAME: Palla Ventaglio
-RARITY: EPICO
-HP: 120
-DMG: 7
-SPEED: 1.0
-SIZE: 1.1
-COLOR: 255,140,60
-STYLE: none
-RULE: trig=EVERY act=PROJ int="2" amt="7" cnt="3" ang="angle" spd="13" rad="0.24"
-RULE: trig=WHEN act=ADD_STAT cond="hppct<30" str="speed" amt="0.4" once="1"
-
-ESEMPIO 2 (utente: "buco nero sul nemico e ferma il tempo quando sta per morire"):
-CHAT: Ogni 8 secondi apre un buco nero sul nemico e, sotto il 35% di vita, ferma il tempo per 2 secondi.
+static const char* kPromptB = R"PROMPT(ACT: PROJ(cnt,ang,spd,amt,rad,bnc,home,pierce) | LASER(cnt,ang,amt,bnc) | ULTRA_BEAM(dur,amt,bnc,track) | BLACK_HOLE(x,y,dur,rad,amt,spd) | WALL_BARRIER(x,y,w,h,dur,bnc) | GRAVITY_FLIP(x,y,dur,target) | TIME_SCALE(amt,dur,target) | TELEPORT(x,y,target=behind) | DASH(ang,spd) | INVERT_VEL(target=self|enemy) | STUN(dur) | SLOW(dur) | POISON(amt,dur) | DAMAGE(amt,target=all,ign) | HEAL(amt) | STEAL_HP(amt) | STEAL_ABILITY(once=1) | EXPLODE(amt,rad) | SHOCKWAVE(amt,rad) | FREEZE_PROJ | SPAWN_MINION(cnt,amt) | SPAWN_TURRET(amt,dur) | HAZARD(str=web|darkweb|frost|acid|shackle|dice|spike|bomb,x,y,rad,dur,amt) | PULL(spd) | PUSH(spd) | SET_POS(x,y) | SET_VEL(x,y) | DRAW_FX(str) | SET_VAR(var=0..5,amt) | ADD_STAT(str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect,amt).
+Vars: hp maxhp hppct dmg speed r x y vx vy blades shield ehp emaxhp ehppct ex ey evx evy er dist angle time bounces hits hurts i v0..v5 pi rand sin cos abs sqrt min max clamp.
+ESEMPIO:
+CHAT: Apre un buco nero sul nemico e ferma il tempo sotto il 35% di vita.
 NAME: Palla Singolarita
 RARITY: ULTRA
-HP: 130
+HP: 135
 DMG: 8
 SPEED: 1.0
-SIZE: 1.2
+SIZE: 1.15
 COLOR: 168,85,247
 STYLE: orbit
-RULE: trig=EVERY act=BLACK_HOLE int="8" amt="4" x="ex" y="ey" dur="3" rad="3" spd="12"
+RULE: trig=EVERY act=BLACK_HOLE int="7" amt="4" x="ex" y="ey" dur="3" rad="3" spd="12"
 RULE: trig=WHEN act=TIME_SCALE cond="hppct<35" amt="0" dur="2" once="1"
 )PROMPT";
 
-// Varianti di "pensiero": 0 nessuna config, 1 budget 0, 2 livello minimal, 3 livello low, 4 budget 512.
 static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& turns, const std::string& curScript, int think) {
     std::string sys = std::string(kPromptA) + kPromptB;
-    if (!curScript.empty()) sys += "\nPALLA ATTUALE (se l'utente chiede modifiche, parti da questa):\n" + curScript + "\n";
+    if (!curScript.empty()) sys += "\nPALLA ATTUALE:\n" + curScript + "\n";
     std::string b = "{\"systemInstruction\":{\"parts\":[{\"text\":\"" + JsonEscapeAscii(sys) + "\"}]},\"contents\":[";
     for (size_t i = 0; i < turns.size(); i++) {
         if (i) b += ",";
         b += std::string("{\"role\":\"") + (turns[i].first ? "user" : "model") + "\",\"parts\":[{\"text\":\"" + JsonEscapeAscii(turns[i].second) + "\"}]}";
     }
-    b += std::string("],\"generationConfig\":{\"temperature\":0.8,\"maxOutputTokens\":") + (think == 0 ? "8192" : "2048");
+    b += std::string("],\"generationConfig\":{\"temperature\":0.75,\"maxOutputTokens\":") + (think == 0 ? "2048" : "1536");
     switch (think) {
         case 1: b += ",\"thinkingConfig\":{\"thinkingBudget\":0}"; break;
         case 2: b += ",\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}"; break;
         case 3: b += ",\"thinkingConfig\":{\"thinkingLevel\":\"low\"}"; break;
-        case 4: b += ",\"thinkingConfig\":{\"thinkingBudget\":512}"; break;
         default: break;
     }
     return b + "}}";
 }
 
 static std::vector<int> ThinkOrder(const std::string& model, int mode) {
-    bool is25 = model.rfind("gemini-2.5", 0) == 0;
-    if (is25) return mode == 2 ? std::vector<int>{ 4, 1, 0 } : std::vector<int>{ 1, 0 };
-    return mode == 2 ? std::vector<int>{ 3, 2, 0 } : std::vector<int>{ 2, 1, 0 };
+    std::string l = Lower(model);
+    if (l.rfind("gemini-2.5", 0) == 0) return mode == 2 ? std::vector<int>{ 0, 1 } : std::vector<int>{ 1, 0 };
+    if (Has(l, "lite")) return { 0, 2, 1 };
+    if (mode == 2) return { 3, 0 };
+    return { 0, 2, 3, 1 }; // 0 (no thinkingConfig) o minimal sono accettati subito da 3.x e 2.5
 }
 static bool ThinkErr(const std::string& msg) {
     std::string l = Lower(msg);
-    return Has(l, "think") || Has(l, "budget") || Has(l, "level") || Has(l, "unknown name") || Has(l, "unsupported") || Has(l, "invalid json payload") || Has(l, "not supported");
+    return Has(l, "think") || Has(l, "budget") || Has(l, "level") || Has(l, "unknown name") || Has(l, "unsupported") || Has(l, "invalid json") || Has(l, "not supported");
 }
-static std::map<std::string, int> g_thinkOk;   // variante che ha funzionato per (modello, modalita')
+static std::map<std::string, int> g_thinkOk;
 
-// Estrae il testo (tutte le parti non-"thought") dalla prima candidata (risposta NON in streaming).
 static bool ExtractReply(const std::string& body, std::string& text, std::string& whyEmpty) {
-    JV root; if (!ParseJson(body, root)) { whyEmpty = "risposta non leggibile"; return false; }
+    JV root; if (!ParseJson(body, root)) { whyEmpty = "risposta JSON non leggibile"; return false; }
     const JV* pf = root.Get("promptFeedback");
-    if (pf) { const JV* br = pf->Get("blockReason"); if (br && br->t == JV::Str) { whyEmpty = "richiesta bloccata da Gemini (" + br->s + "): riformula la descrizione"; return false; } }
+    if (pf) { const JV* br = pf->Get("blockReason"); if (br && br->t == JV::Str) { whyEmpty = "richiesta bloccata da Gemini (" + br->s + ")"; return false; } }
     const JV* cands = root.Get("candidates");
     if (!cands || cands->t != JV::Arr || cands->a.empty()) { whyEmpty = "nessuna risposta dal modello"; return false; }
     const JV& c0 = cands->a[0];
@@ -489,15 +369,164 @@ static bool ExtractReply(const std::string& body, std::string& text, std::string
     return true;
 }
 
-static void SleepMs(int ms) {   // attesa "a scatti": si interrompe subito se premi STOP
-    for (int t = 0; t < ms && !g_cancel.load(); t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+static void SleepMs(int ms) { for (int t = 0; t < ms && !g_cancel.load(); t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+
+// ============================================================================
+//  Motore AI Locale Offline (0ms, zero rete, zero API key)
+// ============================================================================
+static std::string StripAccents(std::string s) {
+    // Normalizza le lettere accentate UTF-8 comuni in ASCII minuscolo
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == 0xC3 && i + 1 < s.size()) {
+            unsigned char d = (unsigned char)s[i + 1];
+            char rep = 'a';
+            if (d == 0xA0 || d == 0xA1 || d == 0x80 || d == 0x81) rep = 'a';
+            else if (d == 0xA8 || d == 0xA9 || d == 0x88 || d == 0x89) rep = 'e';
+            else if (d == 0xAC || d == 0xAD || d == 0x8C || d == 0x8D) rep = 'i';
+            else if (d == 0xB2 || d == 0xB3 || d == 0x92 || d == 0x93) rep = 'o';
+            else if (d == 0xB9 || d == 0xBA || d == 0x99 || d == 0x9A) rep = 'u';
+            o.push_back(rep); i += 2; continue;
+        }
+        o.push_back((char)std::tolower(c)); i++;
+    }
+    return o;
+}
+static int ExtractNearNum(const std::string& s, const char* kw, int defVal) {
+    size_t p = s.find(kw); if (p == std::string::npos) return defVal;
+    size_t a = p > 12 ? p - 12 : 0, b = std::min(s.size(), p + std::strlen(kw) + 12);
+    for (size_t i = a; i < b; i++) if (std::isdigit((unsigned char)s[i])) return std::atoi(s.c_str() + i);
+    return defVal;
+}
+
+AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string& curScript) {
+    AiResult R; std::string prompt;
+    for (auto it = history.rbegin(); it != history.rend(); ++it) if (it->isUser && !it->text.empty()) { prompt = it->text; break; }
+    if (prompt.empty()) { R.error = "Scrivi cosa deve fare la palla."; return R; }
+    std::string l = StripAccents(prompt);
+    auto hasAny = [&](std::initializer_list<const char*> ws) { for (const char* w : ws) if (l.find(w) != std::string::npos) return true; return false; };
+
+    bool modify = !curScript.empty() && hasAny({ "aggiung", "piu ", "meno ", "cambia", "modifica", "rendi", "aumenta", "togli", "invece" });
+    std::string name = "Palla Cosmica", rar = "EPICO", style = "none", col = "56,189,248";
+    int hp = 135, dmg = 8, shield = 0, reflect = 0; float spd = 1.0f, sz = 1.15f, regen = 0, lifesteal = 0;
+    std::vector<std::string> rules;
+
+    if (modify) {
+        std::istringstream is(curScript); std::string ln;
+        while (std::getline(is, ln)) {
+            if (ln.rfind("NAME:", 0) == 0) name = ln.substr(6);
+            else if (ln.rfind("RARITY:", 0) == 0) rar = ln.substr(8);
+            else if (ln.rfind("HP:", 0) == 0) hp = std::max(100, std::atoi(ln.c_str() + 3));
+            else if (ln.rfind("DMG:", 0) == 0) dmg = std::atoi(ln.c_str() + 4);
+            else if (ln.rfind("SPEED:", 0) == 0) spd = std::strtof(ln.c_str() + 6, nullptr);
+            else if (ln.rfind("SIZE:", 0) == 0) sz = std::strtof(ln.c_str() + 5, nullptr);
+            else if (ln.rfind("COLOR:", 0) == 0) col = ln.substr(7);
+            else if (ln.rfind("STYLE:", 0) == 0) style = ln.substr(7);
+            else if (ln.rfind("SHIELD:", 0) == 0) shield = std::atoi(ln.c_str() + 7);
+            else if (ln.rfind("REGEN:", 0) == 0) regen = std::strtof(ln.c_str() + 6, nullptr);
+            else if (ln.rfind("REFLECT:", 0) == 0) reflect = std::atoi(ln.c_str() + 8);
+            else if (ln.rfind("LIFESTEAL:", 0) == 0) lifesteal = std::strtof(ln.c_str() + 10, nullptr);
+            else if (ln.rfind("RULE:", 0) == 0) rules.push_back(ln);
+        }
+    } else {
+        if (hasAny({ "fuoco", "lava", "fiamma", "drago", "sole", "esplos" })) { name = "Palla Fiamma"; col = "249,115,22"; style = "zone"; }
+        else if (hasAny({ "ghiaccio", "gelo", "neve", "freddo" })) { name = "Palla Glaciale"; col = "125,211,252"; style = "orbit"; }
+        else if (hasAny({ "nero", "vuoto", "buco", "cosmo", "ombra", "oscur" })) { name = "Palla Singolarita"; col = "168,85,247"; style = "orbit"; }
+        else if (hasAny({ "tempo", "crono", "dio", "orolog" })) { name = "Palla Crono"; col = "250,204,21"; style = "orbit"; }
+        else if (hasAny({ "fulmine", "tuono", "elettr", "laser", "raggio" })) { name = "Palla Fulmine"; col = "34,211,238"; style = "mg"; }
+        else if (hasAny({ "veleno", "acido", "ragno", "tossic" })) { name = "Palla Tossica"; col = "132,204,22"; style = "cactus"; }
+        else if (hasAny({ "vampir", "sangue", "ruba" })) { name = "Palla Scarlatta"; col = "220,38,38"; style = "blade"; }
+        else if (hasAny({ "luce", "angelo", "ali", "oro" })) { name = "Palla Angelica"; col = "253,224,71"; style = "lightwing"; }
+        else if (hasAny({ "lama", "spada", "ascia", "lancia", "guerri" })) { name = "Palla Guerriero"; col = "56,189,248"; style = "blade"; }
+    }
+
+    if (hasAny({ "rosso" })) col = "239,68,68"; else if (hasAny({ "blu", "azzurr" })) col = "59,130,246";
+    else if (hasAny({ "verde" })) col = "34,197,94"; else if (hasAny({ "viola" })) col = "168,85,247";
+    else if (hasAny({ "giall", "oro" })) col = "245,180,25"; else if (hasAny({ "rosa", "fucsia" })) col = "236,72,153";
+
+    if (hasAny({ "ultra", "op", "divin", "immort" })) { rar = "ULTRA"; hp = 165; }
+    else if (hasAny({ "leggend" })) rar = "LEGGENDARIO";
+    else if (hasAny({ "mitic" })) rar = "MITICO";
+    else if (hasAny({ "raro" })) rar = "RARO";
+
+    if (hasAny({ "piu veloce", "veloce", "rapida", "turbo" })) spd = std::min(2.6f, spd + 0.35f);
+    if (hasAny({ "lenta" })) spd = std::max(0.55f, spd - 0.25f);
+    if (hasAny({ "grossa", "gigante", "grande", "enorme" })) { sz = std::min(1.8f, sz + 0.35f); hp = std::min(500, hp + 40); }
+    if (hasAny({ "piccola", "minuscol" })) sz = std::max(0.65f, sz - 0.3f);
+    if (hasAny({ "tanta vita", "tank", "resistente", "piu vita" })) hp = std::min(500, hp + 80);
+    if (hasAny({ "scudo", "barriera" })) shield = std::max(shield, ExtractNearNum(l, "scudo", 60));
+    if (hasAny({ "rigenera", "regen" })) regen = std::max(regen, (float)ExtractNearNum(l, "rigener", 4));
+    if (hasAny({ "riflett", "spine" })) reflect = std::max(reflect, 4);
+    if (hasAny({ "rubavita", "lifesteal", "vampir" })) lifesteal = std::max(lifesteal, 40.0f);
+
+    std::string trig = "EVERY", iv = "2.2", cond = "1", once = "0";
+    if (hasAny({ "sul muro", "muro", "rimbalz" }) && !hasAny({ "laser rimbalz", "proiettili rimbalz" })) trig = "ON_WALL";
+    else if (hasAny({ "poca vita", "sta per morire", "sotto" })) { trig = "WHEN"; cond = "hppct<35"; once = "1"; }
+    else if (hasAny({ "colpita", "subisce" })) trig = "ON_HURT";
+    else if (hasAny({ "a contatto", "colpisce" })) trig = "ON_HIT";
+
+    if (hasAny({ "buco nero", "buchi neri", "singolarit", "attira" })) {
+        rar = "ULTRA"; rules.push_back("RULE: trig=EVERY act=BLACK_HOLE int=\"7\" amt=\"4\" x=\"ex\" y=\"ey\" dur=\"3\" rad=\"3.2\" spd=\"13\"");
+    }
+    if (hasAny({ "ferma il tempo", "ferma tempo", "za warudo", "stop tempo" })) {
+        rar = "ULTRA"; rules.push_back("RULE: trig=WHEN act=TIME_SCALE cond=\"hppct<45\" amt=\"0\" dur=\"2.2\" once=\"1\"");
+    } else if (hasAny({ "rallenta il tempo", "tempo lento" })) {
+        rules.push_back("RULE: trig=EVERY act=TIME_SCALE int=\"7\" amt=\"0.35\" dur=\"2.5\"");
+    }
+    if (hasAny({ "raggio continuo", "ultra raggio", "kamehameha", "fascio continuo" })) {
+        rar = "LEGGENDARIO"; rules.push_back("RULE: trig=EVERY act=ULTRA_BEAM int=\"6\" amt=\"4\" dur=\"2.5\" bnc=\"1\" track=\"1\"");
+    }
+    if (hasAny({ "laser" })) {
+        int cnt = hasAny({ "3", "tre" }) ? 3 : (hasAny({ "5", "cinque" }) ? 5 : 2);
+        int bnc = hasAny({ "rimbalz" }) ? 3 : 1;
+        rules.push_back("RULE: trig=" + trig + " act=LASER int=\"2.2\" amt=\"9\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" bnc=\"" + std::to_string(bnc) + "\"");
+    }
+    if (hasAny({ "spara", "proiettil", "raffica", "ventaglio", "frecce", "colpi", "teleguidat", "insegu" })) {
+        int cnt = hasAny({ "raffica", "ventaglio", "3", "tre" }) ? 3 : (hasAny({ "5", "cinque" }) ? 5 : 1);
+        int bnc = hasAny({ "rimbalz" }) ? 2 : 0;
+        int hm = hasAny({ "teleguidat", "insegu", "ricerca" }) ? 1 : 0;
+        rules.push_back("RULE: trig=" + trig + " act=PROJ int=\"1.6\" amt=\"8\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" spd=\"14\" rad=\"0.26\" bnc=\"" + std::to_string(bnc) + "\" home=\"" + std::to_string(hm) + "\"");
+    }
+    if (hasAny({ "ruba abilita", "copia abilita", "ruba l'abilita" })) {
+        rar = "ULTRA"; rules.push_back("RULE: trig=ON_START act=STEAL_ABILITY once=\"1\"");
+    }
+    if (hasAny({ "teletrasport", "dietro" })) rules.push_back("RULE: trig=EVERY act=TELEPORT int=\"4\" target=\"behind\"");
+    if (hasAny({ "esplod", "esplos", "bomba" })) rules.push_back("RULE: trig=" + (trig=="EVERY"?"ON_HIT":trig) + " act=EXPLODE amt=\"14\" rad=\"3.2\"");
+    if (hasAny({ "onda" })) rules.push_back("RULE: trig=EVERY act=SHOCKWAVE int=\"2.4\" amt=\"11\" rad=\"4.2\"");
+    if (hasAny({ "clon", "minion", "evoca" })) rules.push_back("RULE: trig=EVERY act=SPAWN_MINION int=\"8\" cnt=\"2\" amt=\"28\"");
+    if (hasAny({ "torrett", "cannon" })) rules.push_back("RULE: trig=EVERY act=SPAWN_TURRET int=\"5\" amt=\"6\" dur=\"6\"");
+    if (hasAny({ "muro tempor", "barriera" })) rules.push_back("RULE: trig=EVERY act=WALL_BARRIER int=\"5\" x=\"0\" y=\"0\" w=\"4\" h=\"0.8\" dur=\"3.5\" bnc=\"1\"");
+    if (hasAny({ "gravit" })) rules.push_back("RULE: trig=EVERY act=GRAVITY_FLIP int=\"5\" x=\"0\" y=\"10\" dur=\"2.5\"");
+    if (hasAny({ "veleno", "avvelen" })) rules.push_back("RULE: trig=ON_HIT act=POISON amt=\"5\" dur=\"4\"");
+    if (hasAny({ "stord", "stun", "paralizz" })) rules.push_back("RULE: trig=ON_HIT act=STUN dur=\"1.1\"");
+    if (hasAny({ "rallent", "ghiacc", "gelo", "congela" })) rules.push_back("RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"frost\" x=\"x\" y=\"y\" rad=\"1.2\" dur=\"4\"");
+    if (hasAny({ "cura", "guari" })) rules.push_back("RULE: trig=EVERY act=HEAL int=\"3.0\" amt=\"12\"");
+    if (hasAny({ "scatt", "dash" })) rules.push_back("RULE: trig=EVERY act=DASH int=\"2.6\" ang=\"angle\" spd=\"18\"");
+    if (hasAny({ "lame", "lama", "orbit" })) { style = hasAny({ "lame", "lama" }) ? "blade" : "orbit"; rules.push_back("RULE: trig=ON_START act=ADD_STAT str=\"blades\" amt=\"3\" once=\"1\""); }
+
+    if (rules.empty()) rules.push_back("RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"8\" cnt=\"2\" ang=\"angle\" spd=\"14\" rad=\"0.25\" bnc=\"1\"");
+    while (rules.size() > 10) rules.pop_back();
+
+    std::ostringstream out;
+    out << "CHAT: Palla creata in modalità Locale (Offline) con " << rules.size() << " abilità!\n"
+        << "NAME: " << name << "\nRARITY: " << rar << "\nHP: " << hp << "\nDMG: " << dmg
+        << "\nSPEED: " << spd << "\nSIZE: " << sz << "\nCOLOR: " << col << "\nSTYLE: " << style << "\n";
+    if (regen > 0) out << "REGEN: " << regen << "\n";
+    if (shield > 0) out << "SHIELD: " << shield << "\n";
+    if (reflect > 0) out << "REFLECT: " << reflect << "\n";
+    if (lifesteal > 0) out << "LIFESTEAL: " << lifesteal << "\n";
+    for (const auto& rl : rules) out << rl << "\n";
+
+    R.ok = true; R.text = out.str(); R.model = "Locale (Offline)";
+    return R;
 }
 
 AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn>& history, const std::string& curScript) {
+    if (g_mode.load() == 3) return LocalAiGenerate(history, curScript);
     AiResult R; std::string key = SanitizeApiKey(apiKeyRaw);
-    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (o è troppo corta). Toccala in alto e incollala per intero."; return R; }
+    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure passa a Modo: Locale in alto per creare gratis offline!)."; return R; }
 
-    // Storia valida per Gemini: parte da "user", ruoli alternati, niente errori, ultimi turni soltanto (la palla attuale viaggia a parte).
     std::vector<std::pair<bool, std::string>> turns;
     for (const auto& t : history) {
         if (t.isError || t.text.empty()) continue;
@@ -509,54 +538,42 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
     if (turns.empty() || !turns.back().first) { R.error = "Scrivi prima cosa deve fare la palla."; return R; }
 
     int mode = g_mode.load();
-    std::vector<std::string> cands; bool discovered = false; { std::string cached = AiGetModel(); cands.push_back(!cached.empty() ? cached : (mode == 0 ? "gemini-flash-lite-latest" : "gemini-flash-latest")); }
+    std::vector<std::string> cands; bool discovered = false;
+    { std::string cached = AiGetModel(); cands.push_back(!cached.empty() ? cached : (mode == 0 ? "gemini-flash-lite-latest" : "gemini-flash-latest")); }
     std::string lastErr = "nessun modello disponibile"; int attempts = 0;
     auto cancelled = [&]() { if (!g_cancel.load()) return false; R.cancelled = true; R.error = "Annullato"; return true; };
 
-    for (size_t i = 0; i < cands.size() && attempts < 14; i++) {
+    for (size_t i = 0; i < cands.size() && attempts < 12; i++) {
         const std::string model = cands[i];
         std::vector<int> order = ThinkOrder(model, mode); std::string ck = model + "|" + std::to_string(mode);
-        auto okIt = g_thinkOk.find(ck); if (okIt != g_thinkOk.end()) { order.erase(std::remove(order.begin(), order.end(), okIt->second), order.end()); order.insert(order.begin(), okIt->second); }
+        auto okIt = g_thinkOk.find(ck);
+        if (okIt != g_thinkOk.end()) { order.erase(std::remove(order.begin(), order.end(), okIt->second), order.end()); order.insert(order.begin(), okIt->second); }
         bool modelDone = false;
         for (size_t vi = 0; vi < order.size() && !modelDone; vi++) {
             int think = order[vi];
-            for (int retry = 0; retry < 3; retry++) {
+            for (int retry = 0; retry < 2; retry++) {
                 if (cancelled()) return R;
-                attempts++; StreamReset();
-                HttpResp h = HttpCall("POST", "/v1beta/models/" + model + ":streamGenerateContent?alt=sse", key, BuildBody(turns, curScript, think), true);
+                attempts++;
+                HttpResp h = HttpCallPlat("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think));
                 R.status = h.status; if (cancelled()) return R;
                 if (h.status == 0) {
-                    { std::string raw; { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; } std::string t2, e2;   // connessione caduta a fine risposta: il testo c'e' gia'
-                      if (SseExtract(raw, true, t2, e2) && t2.size() > 60 && Has(t2, "NAME")) { R.ok = true; R.text = t2; R.model = model; AiSetModel(model); g_thinkOk[ck] = think; return R; } }
-                    if (retry == 1) {   // su alcune reti il flusso SSE non passa: prova una richiesta normale
-                        HttpResp h2 = HttpCall("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think), false);
-                        if (cancelled()) return R;
-                        std::string t3, why3; if (h2.status == 200 && ExtractReply(h2.body, t3, why3)) { R.ok = true; R.text = t3; R.model = model; R.status = 200; AiSetModel(model); g_thinkOk[ck] = think; return R; }
-                        if (h2.status != 0 && h2.status != 200) { h = h2; R.status = h.status; }
-                    }
-                    if (h.status == 0) {
-                        if (retry < 2) { SleepMs(700); continue; }   // ritenta: le cadute di rete momentanee sono comuni sul telefono
-                        R.error = NetErrText(h.err); return R;
-                    }
+                    if (retry == 0) { SleepMs(300); continue; }
+                    R.error = NetErrText(h.err); return R;
                 }
                 if (h.status == 200) {
-                    std::string raw; { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; }
-                    std::string text, err; bool any = SseExtract(raw, true, text, err);
-                    if (any && !text.empty()) { R.ok = true; R.text = text; R.model = model; AiSetModel(model); g_thinkOk[ck] = think; return R; }
-                    if (Has(err, "bloccata")) { R.error = "Gemini: " + err; return R; }
-                    // flusso vuoto: ultima spiaggia, richiesta normale (non in streaming)
-                    HttpResp h2 = HttpCall("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think), false);
-                    if (cancelled()) return R;
-                    std::string t2, why; if (h2.status == 200 && ExtractReply(h2.body, t2, why)) { R.ok = true; R.text = t2; R.model = model; R.status = 200; AiSetModel(model); g_thinkOk[ck] = think; return R; }
-                    lastErr = err.empty() ? (why.empty() ? "risposta vuota" : why) : err; if (Has(why, "bloccata")) { R.error = "Gemini: " + why; return R; }
-                    modelDone = true; break;
+                    std::string text, why;
+                    if (ExtractReply(h.body, text, why) && !text.empty()) {
+                        R.ok = true; R.text = text; R.model = model; AiSetModel(model); g_thinkOk[ck] = think; return R;
+                    }
+                    if (Has(why, "bloccata")) { R.error = "Gemini: " + why; return R; }
+                    lastErr = why.empty() ? "risposta vuota" : why; modelDone = true; break;
                 }
                 std::string msg = ErrMsg(h.body);
-                if (h.status == 400 && think != 0 && ThinkErr(msg)) break;      // questo modello non accetta questa config di pensiero: prossima variante
+                if (h.status == 400 && think != 0 && ThinkErr(msg)) break;
                 if (h.status == 401 || h.status == 403 || (h.status == 400 && (Has(Lower(msg), "api key") || Has(Lower(msg), "api_key")))) { R.keyProblem = true; R.error = AuthMessage(h.status, msg); return R; }
                 lastErr = "HTTP " + std::to_string(h.status) + ": " + msg;
                 if (h.status == 404) { if (model == AiGetModel()) AiForgetModel(); modelDone = true; break; }
-                if ((h.status == 429 || h.status >= 500) && retry < 2) { SleepMs(1200); continue; }
+                if ((h.status == 429 || h.status >= 500) && retry == 0) { SleepMs(800); continue; }
                 modelDone = true; break;
             }
         }
@@ -567,7 +584,7 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
         }
     }
     R.error = "Gemini non ha risposto (" + lastErr + ")";
-    if (Has(lastErr, "HTTP 429")) R.error = "Limite di richieste di Gemini raggiunto (429). Aspetta un minuto e riprova.";
+    if (Has(lastErr, "HTTP 429")) R.error = "Limite Gemini raggiunto (429): attendi 1 minuto o passa a Modo: Locale.";
     return R;
 }
 
@@ -581,9 +598,6 @@ AiResult GeminiCheckKey(const std::string& apiKeyRaw) {
     return R;
 }
 
-// ============================================================================
-//  Tastiera nativa Android
-// ============================================================================
 void OpenNativeInputDialog(const std::string& title, const std::string& initialText) {
 #ifdef __ANDROID__
     struct android_app* app = GetAndroidApp();
@@ -594,7 +608,6 @@ void OpenNativeInputDialog(const std::string& title, const std::string& initialT
     jmethodID mid = env->GetMethodID(cls, "openInputDialog", "(Ljava/lang/String;Ljava/lang/String;)V");
     if (env->ExceptionCheck()) env->ExceptionClear();
     if (mid) {
-        // Il testo iniziale puo' contenere caratteri fuori dal BMP: lo filtriamo in ASCII+Latin1 per non rompere NewStringUTF.
         std::string safe; for (size_t i = 0; i < initialText.size(); i++) { unsigned char c = (unsigned char)initialText[i]; if (c < 0x80 || c == 0xC2 || c == 0xC3 || (c >= 0x80 && c < 0xC0 && i > 0 && ((unsigned char)initialText[i - 1] == 0xC2 || (unsigned char)initialText[i - 1] == 0xC3))) safe.push_back((char)c); }
         jstring jt = env->NewStringUTF(title.c_str()), ji = env->NewStringUTF(safe.c_str());
         env->CallVoidMethod(app->activity->clazz, mid, jt, ji);
@@ -629,10 +642,7 @@ bool PollNativeInputDialog(std::string& outText) {
 #endif
 }
 
-// ============================================================================
-//  Appunti (raylib su Android non li supporta: ponte JNI verso ClipboardManager)
-// ============================================================================
-static std::string Utf8Bmp(const std::string& s) {   // JNI non accetta UTF-8 a 4 byte (emoji): le togliamo
+static std::string Utf8Bmp(const std::string& s) {
     std::string o; o.reserve(s.size());
     for (size_t i = 0; i < s.size();) { unsigned char c = (unsigned char)s[i]; size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; if (n == 4) { i += n; continue; } o.append(s, i, n); i += n; }
     return o;
@@ -661,9 +671,6 @@ std::string NativeClipboardGet() {
     return out;
 }
 
-// ============================================================================
-//  Vibrazione (solo Android)
-// ============================================================================
 void NativeVibrate(int ms) {
 #ifdef __ANDROID__
     JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
@@ -676,9 +683,18 @@ void NativeVibrate(int ms) {
 #endif
 }
 
-// ============================================================================
-//  Rete e notifiche (Android): stato online, servizio in primo piano, diagnostica
-// ============================================================================
+void NativeSetRefreshRate(float fps) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "setRefreshRate", "(F)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { env->CallVoidMethod(app->activity->clazz, mid, (jfloat)fps); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)fps;
+#endif
+}
+
 bool NativeOnline() {
 #ifdef __ANDROID__
     JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return true; bool res = true;
@@ -714,11 +730,10 @@ void NativeAiJobFinished(const std::string& title, const std::string& text) {
 }
 std::string NativeNetDiagnose() {
 #ifdef __ANDROID__
-    std::string r = std::string("Telefono online: ") + (NativeOnline() ? "sì" : "NO") + "\n" + JavaStaticString("netDiag");
-    return r;
+    return std::string("Telefono online: ") + (NativeOnline() ? "sì" : "NO") + "\n" + JavaStaticString("netDiag");
 #else
     auto t0 = std::chrono::steady_clock::now();
-    HttpResp h = HttpCall("GET", "/v1beta/models?pageSize=1", "diagnostica", "", false);
+    HttpResp h = HttpCallPlat("GET", "/v1beta/models?pageSize=1", "diagnostica", "");
     long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     char b[256];
     if (h.status == 0) std::snprintf(b, sizeof(b), "HTTPS: ERRORE (%s)\n", h.err.c_str());

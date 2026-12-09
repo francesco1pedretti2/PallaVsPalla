@@ -78,14 +78,14 @@ std::deque<BallDef>& GetBallCatalog() {
         auto addScript = [&](const char* id, const char* nm, Rarity rar, Color col, int hp, int dmg, const char* desc, const char* style, const char* rules) {
             BallDef b; b.id=id; b.name=nm; b.rarity=rar; b.color=col; b.hp=hp; b.dmg=dmg; b.desc=desc; b.visualStyle=style; b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules; db.push_back(b);
         };
-        addScript("mandy","Mandy",Rarity::Epico,{236,72,153,255},100,9,"Spara e si ferma, si protegge con uno scudo; dopo 5 colpi scatena un raggio enorme per 3s. Si cura se colpisce.","none",
-            "RULE: trig=EVERY act=PROJ int=\"1.5\" amt=\"dmg+2\" ang=\"angle\" spd=\"14\" rad=\"0.3\"\n"
-            "RULE: trig=EVERY act=STUN int=\"1.5\" target=\"self\" dur=\"0.45\"\n"
-            "RULE: trig=EVERY act=ADD_STAT int=\"1.5\" str=\"shield\" amt=\"max(0,maxhp*0.3-shield)\"\n"
-            "RULE: trig=EVERY act=SET_VAR int=\"1.5\" var=\"0\" amt=\"v0+1\"\n"
-            "RULE: trig=WHEN act=ULTRA_BEAM cond=\"v0>=5\" dur=\"3\" amt=\"4\" bnc=\"1\" track=\"0\"\n"
+        addScript("mandy","Mandy",Rarity::Epico,{236,72,153,255},107,5,"Spara e si ferma, si protegge con uno scudo; dopo 5 colpi scatena un raggio enorme per 2.5s. Si cura se colpisce.","none",
+            "RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"dmg\" ang=\"angle\" spd=\"14\" rad=\"0.3\"\n"
+            "RULE: trig=EVERY act=STUN int=\"1.6\" target=\"self\" dur=\"0.35\"\n"
+            "RULE: trig=EVERY act=ADD_STAT int=\"3.0\" str=\"shield\" amt=\"max(0,maxhp*0.18-shield)\"\n"
+            "RULE: trig=EVERY act=SET_VAR int=\"1.6\" var=\"0\" amt=\"v0+1\"\n"
+            "RULE: trig=WHEN act=ULTRA_BEAM cond=\"v0>=5\" dur=\"2.5\" amt=\"3\" bnc=\"1\" track=\"0\"\n"
             "RULE: trig=WHEN act=SET_VAR cond=\"v0>=5\" var=\"0\" amt=\"0\"\n"
-            "RULE: trig=ON_HIT act=HEAL amt=\"5\"\n");
+            "RULE: trig=ON_HIT act=HEAL amt=\"4\"\n");
         addScript("meeple","Meeple",Rarity::Mitico,{250,204,21,255},100,8,"Colpi lenti teleguidati; ogni 10s si protegge e scaglia 6 pezzi di scacchi, 3 guidati e 3 no.","none",
             "RULE: trig=EVERY act=PROJ int=\"3\" amt=\"dmg+1\" ang=\"angle\" spd=\"6\" rad=\"0.35\" home=\"1\"\n"
             "RULE: trig=EVERY act=ADD_STAT int=\"10\" str=\"shield\" amt=\"maxhp*0.5\"\n"
@@ -109,65 +109,65 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=TELEPORT int=\"4\" target=\"behind\"\n"
             "RULE: trig=EVERY act=PROJ int=\"4\" cnt=\"4\" amt=\"dmg\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\n"
             "RULE: trig=ON_HURT act=TELEPORT cond=\"rand<0.25\" x=\"rand(-5,5)\" y=\"rand(-5,5)\"\n");
-        addScript("lifedrain","Rubavita",Rarity::Mitico,{239,68,68,255},100,8,"Ruba il 35% della vita attuale del nemico e se la prende.","none",
-            "RULE: trig=EVERY act=STEAL_HP int=\"2.5\" amt=\"ehp*0.35\"\n");
+        addScript("lifedrain","Rubavita",Rarity::Mitico,{239,68,68,255},111,7,"Ruba il 20% della vita attuale del nemico (min 7) e se la prende.","none",
+            "RULE: trig=EVERY act=STEAL_HP int=\"2.6\" amt=\"max(7,ehp*0.20)\"\n");
         // Valori di bilanciamento (generati misurando le vittorie in simulazione: vedi tools/balance)
         static const struct { const char* id; int hp; int dmg; float power; } kTuned[] = { {"",0,0,1.0f},
             /*TUNED_BEGIN*/
-            {"blade",132,6,1.42f},
-            {"vampire",121,10,1.70f},
-            {"spider",128,7,1.88f},
-            {"mg",119,5,1.65f},
-            {"zone",147,8,2.04f},
-            {"electric",138,9,2.08f},
-            {"cell",146,6,2.03f},
-            {"charge",135,4,1.81f},
-            {"burst",135,9,2.07f},
-            {"bow",127,8,2.12f},
-            {"bigspike",132,6,1.71f},
-            {"electroking",123,3,0.35f},
-            {"hook",213,13,4.00f},
-            {"range",301,15,4.00f},
-            {"frost",132,6,1.89f},
-            {"acid",128,5,1.50f},
-            {"ray",129,6,1.88f},
-            {"slime",177,9,3.35f},
-            {"axe",143,9,1.91f},
-            {"thief",122,6,1.64f},
-            {"laser",127,5,0.94f},
-            {"dice",164,10,3.17f},
-            {"snake",142,10,2.24f},
-            {"bomb",228,16,4.00f},
-            {"shuriken",137,8,2.34f},
-            {"cactus",152,7,2.17f},
-            {"poisonspike",134,5,1.78f},
-            {"icecone",157,10,3.01f},
-            {"cannon",120,4,0.56f},
-            {"virus",139,7,2.29f},
-            {"apple",163,9,2.76f},
-            {"wdc",142,6,2.24f},
-            {"spear",138,9,2.03f},
-            {"reforge",141,7,1.88f},
-            {"conductor",124,4,0.39f},
-            {"shackles",120,6,1.07f},
-            {"fibonacci",177,6,3.84f},
-            {"glass",308,21,4.00f},
-            {"orbit",139,7,1.59f},
-            {"chess",141,10,2.16f},
-            {"beam",132,6,1.88f},
-            {"harpoon",225,17,4.00f},
-            {"hive",134,4,1.10f},
-            {"verity",137,6,2.04f},
-            {"potion",148,8,2.71f},
-            {"blackspider",134,5,0.80f},
-            {"grave",139,8,1.51f},
-            {"lightwing",145,8,1.69f},
-            {"mandy",102,3,0.25f},
-            {"meeple",130,6,1.11f},
-            {"finx",121,7,1.02f},
-            {"diamond",124,7,1.65f},
-            {"portal",118,8,1.48f},
-            {"lifedrain",124,8,1.50f}
+            {"blade",112,6,0.90f},
+            {"vampire",123,9,1.13f},
+            {"spider",159,8,1.38f},
+            {"mg",120,5,1.08f},
+            {"zone",170,8,1.37f},
+            {"electric",131,8,1.27f},
+            {"cell",139,6,1.31f},
+            {"charge",129,4,1.22f},
+            {"burst",144,8,1.38f},
+            {"bow",127,7,1.18f},
+            {"bigspike",136,7,1.17f},
+            {"electroking",125,7,1.01f},
+            {"hook",120,8,0.99f},
+            {"range",139,6,1.21f},
+            {"frost",149,8,1.38f},
+            {"acid",121,7,1.03f},
+            {"ray",128,6,1.19f},
+            {"slime",118,6,0.90f},
+            {"axe",138,8,1.12f},
+            {"thief",123,6,1.06f},
+            {"laser",100,6,0.75f},
+            {"dice",141,7,1.16f},
+            {"snake",147,9,1.26f},
+            {"bomb",182,11,1.38f},
+            {"shuriken",143,9,1.32f},
+            {"cactus",142,7,1.09f},
+            {"poisonspike",123,6,0.97f},
+            {"icecone",140,8,1.13f},
+            {"cannon",141,7,1.16f},
+            {"virus",126,7,0.89f},
+            {"apple",124,7,0.92f},
+            {"wdc",144,7,1.15f},
+            {"spear",140,9,1.12f},
+            {"reforge",133,8,0.99f},
+            {"conductor",130,8,0.98f},
+            {"shackles",116,8,0.84f},
+            {"fibonacci",123,6,0.84f},
+            {"glass",109,8,0.81f},
+            {"orbit",134,8,0.92f},
+            {"chess",157,10,1.22f},
+            {"beam",139,6,1.19f},
+            {"harpoon",118,7,0.83f},
+            {"hive",119,6,0.92f},
+            {"verity",134,7,0.99f},
+            {"potion",111,6,0.75f},
+            {"blackspider",158,8,1.21f},
+            {"grave",143,8,0.97f},
+            {"lightwing",139,8,1.00f},
+            {"mandy",107,5,0.83f},
+            {"meeple",105,6,0.78f},
+            {"finx",122,7,0.85f},
+            {"diamond",123,7,0.95f},
+            {"portal",129,8,0.90f},
+            {"lifedrain",111,7,0.76f}
             /*TUNED_END*/
         };
         for (const auto& t : kTuned) for (auto& b : db) if (b.id == t.id) { b.hp = t.hp; b.dmg = t.dmg; b.power = t.power; }
@@ -202,7 +202,7 @@ static void NormalizeVel(Fighter& f) {
 static bool NoContactBall(const BallDef& d) {
     if (!d.scriptRules.empty()) return true;
     static const std::set<std::string> k = { "spider","mg","bow","bigspike","electroking","hook","range","frost","acid","ray","slime","thief","laser","dice","bomb","shuriken","cactus","poisonspike",
-        "icecone","cannon","apple","wdc","conductor","glass","beam","harpoon","hive","potion","blackspider","grave","lightwing" };
+        "icecone","cannon","apple","wdc","conductor","glass","beam","harpoon","hive","potion","blackspider","grave","lightwing","zone","shackles" };
     return k.count(d.ability()) > 0;
 }
 
@@ -431,15 +431,19 @@ void ArenaMatch::TriggerVmEvent(int idx, VmTrig trig, int otherIdx, const GameAu
     }
 }
 
+static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
+    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
+    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
+}
 void ArenaMatch::RunWallAbility(int idx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
     if (!bdef) return; auto& f=fighters[idx]; const auto& id=bdef->ability();
     float cx=std::max(bounds.x+1.1f,std::min(bounds.x+bounds.width-1.1f,f.pos.x)), cy=std::max(bounds.y+1.1f,std::min(bounds.y+bounds.height-1.1f,f.pos.y));
-    if (id=="spider"||id=="blackspider") hazards.push_back({id=="blackspider"?HazardType::DARK_WEB:HazardType::WEB,f.team,idx,{cx,cy},{0,0},0,0,id=="blackspider"?1.45f:1.25f,0,6.5f,0});
+    if (id=="spider"||id=="blackspider") { HazardType ht=id=="blackspider"?HazardType::DARK_WEB:HazardType::WEB; CapTeamHazard(hazards,f.team,ht,3); hazards.push_back({ht,f.team,idx,{cx,cy},{0,0},0,0,1.45f,0,6.5f,0}); }
     else if (id=="laser") { int t=NearestEnemy(idx); float a=(t>=0)?atan2f(fighters[t].pos.y-f.pos.y,fighters[t].pos.x-f.pos.x):RandF(0,2*PI); auto pts=ComputeBounceRay(f.pos,a,0); if (pts.size()>1) lasers.push_back({f.team,idx,pts[0],pts[1],0.35f,9,{6,182,212,255},{}}); if (!demo) Audio_Play(audio,SFX_LASER,soundOn); }
-    else if (id=="conductor"||id=="electroking") { bool h=(rand()%2==0); hazards.push_back({HazardType::RAIL,f.team,idx,{h?0.0f:f.pos.x,h?f.pos.y:0.0f},{0,0},h?bounds.width:0.7f,h?0.7f:bounds.height,0,id=="electroking"?1:0,5,0}); }
-    else if (id=="bigspike") hazards.push_back({HazardType::SPIKE,f.team,idx,{cx,cy},{0,0},0,0,0.85f,9,8,0});
-    else if (id=="poisonspike") hazards.push_back({HazardType::POISON_SPIKE,f.team,idx,{cx,cy},{0,0},0,0,0.8f,6,8,0});
-    else if (id=="cannon") hazards.push_back({HazardType::CANNON,f.team,idx,{cx,cy},{0,0},0,0,0.68f,0,9,0.5f});
+    else if (id=="conductor"||id=="electroking") { CapTeamHazard(hazards,f.team,HazardType::RAIL,2); bool h=(rand()%2==0); hazards.push_back({HazardType::RAIL,f.team,idx,{h?0.0f:f.pos.x,h?f.pos.y:0.0f},{0,0},h?bounds.width:0.7f,h?0.7f:bounds.height,0,id=="electroking"?1:0,3.2f,0}); }
+    else if (id=="bigspike") { CapTeamHazard(hazards,f.team,HazardType::SPIKE,5); hazards.push_back({HazardType::SPIKE,f.team,idx,{cx,cy},{0,0},0,0,0.85f,9,8,0}); }
+    else if (id=="poisonspike") { CapTeamHazard(hazards,f.team,HazardType::POISON_SPIKE,5); hazards.push_back({HazardType::POISON_SPIKE,f.team,idx,{cx,cy},{0,0},0,0,0.8f,6,8,0}); }
+    else if (id=="cannon") { CapTeamHazard(hazards,f.team,HazardType::CANNON,2); hazards.push_back({HazardType::CANNON,f.team,idx,{cx,cy},{0,0},0,0,0.68f,0,7.0f,0.5f}); }
     else if (id=="reforge") { f.reforgeLvl=std::min(8,f.reforgeLvl+1); AddText(f.pos,"FORGIA +1!",{245,158,11,255}); }
 }
 
@@ -466,7 +470,7 @@ void ArenaMatch::ApplyBallContactEffect(int atkIdx, int defIdx, const BallDef* b
     if (!bdef) return; auto& atk=fighters[atkIdx]; auto& def=fighters[defIdx]; const auto& id=bdef->ability();
     if (id=="electric") { def.stun=std::max(def.stun,0.65f); AddText(def.pos,"ZAP!",{250,204,21,255}); }
     else if (id=="virus") { def.poison=std::max(def.poison,4.0f); AddText(def.pos,"INFETTO!",{192,38,211,255}); }
-    else if (id=="glass") for (int k=0;k<6;k++) { float a=(2*PI*k/6)+RandF(-0.2f,0.2f); projectiles.push_back({atk.team,atkIdx,atk.pos,{cosf(a)*12.5f,sinf(a)*12.5f},4,{186,230,253,255},0.22f,0,0.9f,false,false,false,false,false,{}}); }
+    else if (id=="glass") for (int k=0;k<8;k++) { float a=(2*PI*k/8)+RandF(-0.2f,0.2f); projectiles.push_back({atk.team,atkIdx,atk.pos,{cosf(a)*13.5f,sinf(a)*13.5f},6,{186,230,253,255},0.28f,1,1.2f,false,false,false,false,false,{}}); }
 }
 
 void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool soundOn) {
@@ -487,37 +491,38 @@ void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool
 void ArenaMatch::RunTickAbility(int idx, const BallDef* bdef, float& timer, float dt, int tIdx, const GameAudio* audio, bool soundOn) {
     if (!bdef) return; auto& f=fighters[idx]; const auto& bid=bdef->ability(); timer+=dt; bool lowHp=f.hp<f.maxHp*0.5f;
     if (f.blades>0 && bid!="blade") CheckOrbitHits(idx,f.r+0.65f,6,f.blades,700,audio,soundOn);
-    if (bid=="blade") { if (timer>=4&&f.blades<8) { timer=0; f.blades++; AddText(f.pos,"+1 Lama!",{56,189,248,255}); } CheckOrbitHits(idx,f.r+0.65f,6,f.blades,100,audio,soundOn); }
+    if (bid=="blade") { if (timer>=3.5f&&f.blades<8) { timer=0; f.blades++; AddText(f.pos,"+1 Lama!",{56,189,248,255}); } CheckOrbitHits(idx,f.r+0.65f,7,f.blades,100,audio,soundOn); }
     else if (bid=="orbit") CheckOrbitHits(idx,f.r+1.35f,6,3,200,audio,soundOn);
     else if (bid=="axe") CheckOrbitHits(idx,f.r+0.8f,7,1,300,audio,soundOn);
     else if (bid=="spear") CheckOrbitHits(idx,f.r+1.0f,8,1,400,audio,soundOn);
     else if (bid=="reforge"&&f.reforgeLvl>0) CheckOrbitHits(idx,f.r+0.6f,4+f.reforgeLvl*2,1,500,audio,soundOn);
-    else if (bid=="zone"&&timer>=0.45f) { timer=0; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<f.r*2.6f) Damage(j,5,idx,nullptr,false,false,audio,soundOn); }
-    else if (bid=="range"&&timer>=1.8f) { timer=0; shockwaves.push_back({f.pos,f.r,4.6f,{45,212,191,255},0.4f,0.4f}); for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<4.6f) Damage(j,7,idx,nullptr,false,false,audio,soundOn); }
+    else if (bid=="zone"&&timer>=0.40f) { timer=0; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<f.r*3.1f) Damage(j,8,idx,nullptr,false,false,audio,soundOn); }
+    else if (bid=="range"&&timer>=1.15f) { timer=0; shockwaves.push_back({f.pos,f.r,5.2f,{45,212,191,255},0.4f,0.4f}); for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<5.2f) Damage(j,14,idx,nullptr,false,false,audio,soundOn); }
     else if (bid=="charge"&&timer>=1.2f) { timer=0; f.chargeStack=std::min(5,f.chargeStack+1); }
     else if (bid=="burst"&&timer>=2.8f) { timer=0; f.dashBoost=0.7f; float s=hypotf(f.vel.x,f.vel.y); if (s>0.1f) { f.vel.x=(f.vel.x/s)*14.5f; f.vel.y=(f.vel.y/s)*14.5f; } AddText(f.pos,"SCATTO!",{251,146,60,255}); }
     else if (bid=="chess"&&timer>=2.7f) { timer=0; float a=(rand()%2==0)?(PI*0.25f+(rand()%4)*PI*0.5f):((rand()%4)*PI*0.5f); f.vel={cosf(a)*14.0f,sinf(a)*14.0f}; f.dashBoost=0.5f; AddText(f.pos,"SCACCO!",WHITE); }
     else if (bid=="cell") { f.r=std::min(1.65f,f.r+dt*0.04f); if (!f.isMinion&&!f.splitDone&&f.hp>0&&f.hp<=f.maxHp*0.45f) { f.splitDone=true; for (int k=0;k<2;k++) fighters.push_back(MakeFighter(bdef,nullptr,f.team,f.pos.x+(k?0.8f:-0.8f),f.pos.y,RandF(0,2*PI),true)); AddText(f.pos,"MITOSI x2!",{74,222,128,255}); } }
+    else if (bid=="glass"&&timer>=1.8f&&tIdx>=0) { timer=0; float a=atan2f(fighters[tIdx].pos.y-f.pos.y,fighters[tIdx].pos.x-f.pos.x); for (int k=-1;k<=1;k++) { float fa=a+k*0.22f; projectiles.push_back({f.team,idx,{f.pos.x+cosf(fa)*(f.r+0.25f),f.pos.y+sinf(fa)*(f.r+0.25f)},{cosf(fa)*13.5f,sinf(fa)*13.5f},5,{186,230,253,255},0.25f,1,1.4f,false,false,false,false,false,{}}); } if (!demo) Audio_Play(audio,SFX_SHOOT,soundOn); }
     else if ((bid=="mg"||bid=="thief"||bid=="shuriken"||bid=="bow"||bid=="hive"||bid=="hook"||bid=="harpoon"||bid=="apple"||bid=="lightwing")&&tIdx>=0) {
-        float cd=(bid=="mg")?0.46f:(bid=="thief"?(lowHp?0.42f:0.85f):((bid=="hook"||bid=="harpoon")?2.6f:(bid=="apple"?1.6f:1.25f)));
+        float cd=(bid=="mg")?0.46f:(bid=="thief"?(lowHp?0.42f:0.85f):(bid=="hook"?1.25f:(bid=="harpoon"?1.15f:(bid=="apple"?1.35f:(bid=="hive"?1.65f:1.25f)))));
         if (timer>=cd) {
             timer=0; float a=atan2f(fighters[tIdx].pos.y-f.pos.y,fighters[tIdx].pos.x-f.pos.x);
             if (bid=="lightwing") for (int k=-1;k<=1;k++) { float fa=a+k*0.24f; projectiles.push_back({f.team,idx,{f.pos.x+cosf(fa)*(f.r+0.25f),f.pos.y+sinf(fa)*(f.r+0.25f)},{cosf(fa)*13.5f,sinf(fa)*13.5f},5,{253,224,71,255},0.24f,0,2.2f,false,false,false,false,false,{}}); }
-            else projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.25f),f.pos.y+sinf(a)*(f.r+0.25f)},{cosf(a)*(bid=="bow"?15.0f:(bid=="hive"?9.0f:13.5f)),sinf(a)*(bid=="bow"?15.0f:(bid=="hive"?9.0f:13.5f))},bid=="mg"?5:((bid=="bow"||bid=="harpoon")?8:7),bdef->color,(bid=="shuriken"||bid=="apple")?0.28f:0.22f,(bid=="shuriken"||bid=="bow")?2:0,3.2f,bid=="hive",false,bid=="hook"||bid=="harpoon",bid=="hive",bid=="apple",{}});
+            else { float psp=(bid=="bow"?15.0f:(bid=="hive"?9.0f:((bid=="hook"||bid=="harpoon")?16.5f:13.5f))); int pdm=(bid=="mg"?5:(bid=="bow"?8:(bid=="hook"?12:(bid=="harpoon"?14:(bid=="apple"?9:(bid=="hive"?5:7)))))); float prd=((bid=="hook"||bid=="harpoon")?0.36f:((bid=="shuriken"||bid=="apple")?0.28f:0.22f)); projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.25f),f.pos.y+sinf(a)*(f.r+0.25f)},{cosf(a)*psp,sinf(a)*psp},pdm,bdef->color,prd,(bid=="shuriken"||bid=="bow")?2:0,3.2f,bid=="hive",false,bid=="hook"||bid=="harpoon",bid=="hive",bid=="apple",{}}); }
             if (!demo) Audio_Play(audio,SFX_SHOOT,soundOn);
         }
     } else if (bid=="beam"&&timer>=2.2f&&tIdx>=0) { timer=0; float a=atan2f(fighters[tIdx].pos.y-f.pos.y,fighters[tIdx].pos.x-f.pos.x); auto pts=ComputeBounceRay(f.pos,a,0); if (pts.size()>1) lasers.push_back({f.team,idx,pts[0],pts[1],0.35f,11,{34,211,238,255},{}}); if (!demo) Audio_Play(audio,SFX_LASER,soundOn); }
-    else if (bid=="dice"&&timer>=2.1f) { timer=0; hazards.push_back({HazardType::DICE,f.team,idx,f.pos,{0,0},0,0,0.65f,1+(rand()%6),7.5f,0}); }
-    else if ((bid=="bomb"||bid=="icecone")&&timer>=2.2f) { timer=0; hazards.push_back({HazardType::BOMB,f.team,idx,f.pos,{0,0},0,0,0.6f,bid=="icecone"?1:0,1.4f,0}); }
-    else if (bid=="cactus"&&timer>=2.3f) { timer=0; hazards.push_back({HazardType::CACTUS,f.team,idx,f.pos,{0,0},0,0,0.65f,0,7.5f,0}); }
-    else if (bid=="shackles"&&timer>=2.4f) { timer=0; hazards.push_back({HazardType::SHACKLE,f.team,idx,tIdx>=0?fighters[tIdx].pos:f.pos,{0,0},0,0,1.15f,0,5.5f,0}); }
-    else if (bid=="frost"&&timer>=0.75f) { timer=0; hazards.push_back({HazardType::FROST,f.team,idx,f.pos,{0,0},0,0,1.05f,0,4,0}); }
-    else if (bid=="acid"&&timer>=1.6f) { timer=0; hazards.push_back({HazardType::ACID,f.team,idx,{RandF(-5.5f,5.5f),RandF(-5.5f,5.5f)},{0,0},0,0,1.15f,0,6,0}); }
-    else if (bid=="slime"&&timer>=1.9f) { timer=0; float a=RandF(0,2*PI); hazards.push_back({HazardType::SLIME_BLOB,f.team,idx,f.pos,{cosf(a)*5.5f,sinf(a)*5.5f},0,0,0.55f,0,5.5f,0}); }
-    else if (bid=="ray"&&timer>=3.2f) { timer=0; hazards.push_back({HazardType::TURRET,f.team,idx,f.pos,{0,0},0,0,0.62f,0,7,0.2f}); }
-    else if (bid=="wdc"&&timer>=2.2f) { timer=0; hazards.push_back({HazardType::WDC_CELL,f.team,idx,{RandF(-5.2f,5.2f),RandF(-5.2f,5.2f)},{0,0},0,0,0.9f,1+(rand()%9),7,0}); }
-    else if (bid=="grave"&&timer>=2.8f) { timer=0; hazards.push_back({HazardType::GRAVE_STONE,f.team,idx,f.pos,{0,0},0,0,0.68f,0,8,0.5f}); }
-    else if (bid=="potion"&&timer>=2.1f) { timer=0; int k=rand()%2; hazards.push_back({k==0?HazardType::POTION_HEAL:HazardType::POTION_POISON,f.team,idx,k==0?f.pos:(tIdx>=0?fighters[tIdx].pos:f.pos),{0,0},0,0,1.1f,0,4.5f,0}); }
+    else if (bid=="dice"&&timer>=1.5f) { timer=0; hazards.push_back({HazardType::DICE,f.team,idx,f.pos,{0,0},0,0,0.80f,1+(rand()%6),7.5f,0}); }
+    else if ((bid=="bomb"||bid=="icecone")&&timer>=1.8f) { timer=0; hazards.push_back({HazardType::BOMB,f.team,idx,f.pos,{0,0},0,0,0.6f,bid=="icecone"?1:0,1.2f,0}); }
+    else if (bid=="cactus"&&timer>=2.0f) { timer=0; hazards.push_back({HazardType::CACTUS,f.team,idx,f.pos,{0,0},0,0,0.70f,0,7.5f,0}); }
+    else if (bid=="shackles"&&timer>=2.2f) { timer=0; hazards.push_back({HazardType::SHACKLE,f.team,idx,tIdx>=0?fighters[tIdx].pos:f.pos,{0,0},0,0,1.05f,0,4.5f,0}); }
+    else if (bid=="frost"&&timer>=1.15f) { timer=0; CapTeamHazard(hazards,f.team,HazardType::FROST,4); hazards.push_back({HazardType::FROST,f.team,idx,f.pos,{0,0},0,0,1.05f,0,4,0}); }
+    else if (bid=="acid"&&timer>=1.5f) { timer=0; hazards.push_back({HazardType::ACID,f.team,idx,{RandF(-5.5f,5.5f),RandF(-5.5f,5.5f)},{0,0},0,0,1.20f,0,6,0}); }
+    else if (bid=="slime"&&timer>=1.15f) { timer=0; float a=RandF(0,2*PI); hazards.push_back({HazardType::SLIME_BLOB,f.team,idx,f.pos,{cosf(a)*5.5f,sinf(a)*5.5f},0,0,0.82f,0,5.5f,0}); }
+    else if (bid=="ray"&&timer>=3.0f) { timer=0; CapTeamHazard(hazards,f.team,HazardType::TURRET,2); hazards.push_back({HazardType::TURRET,f.team,idx,f.pos,{0,0},0,0,0.62f,0,7,0.2f}); }
+    else if (bid=="wdc"&&timer>=2.0f) { timer=0; hazards.push_back({HazardType::WDC_CELL,f.team,idx,{RandF(-5.2f,5.2f),RandF(-5.2f,5.2f)},{0,0},0,0,0.95f,1+(rand()%9),7,0}); }
+    else if (bid=="grave"&&timer>=2.8f) { timer=0; CapTeamHazard(hazards,f.team,HazardType::GRAVE_STONE,2); hazards.push_back({HazardType::GRAVE_STONE,f.team,idx,f.pos,{0,0},0,0,0.68f,0,7.5f,0.5f}); }
+    else if (bid=="potion"&&timer>=1.55f) { timer=0; int k=rand()%2; hazards.push_back({k==0?HazardType::POTION_HEAL:HazardType::POTION_POISON,f.team,idx,k==0?f.pos:(tIdx>=0?fighters[tIdx].pos:f.pos),{0,0},0,0,1.35f,0,4.5f,0}); }
     else if (bid=="snake") {
         f.tail.insert(f.tail.begin(),f.pos); size_t ml=(size_t)std::min(24,5+(int)(time*0.8f)); while (f.tail.size()>ml) f.tail.pop_back();
         if (timer>=0.38f) { timer=0; for (size_t k=4;k<f.tail.size();k+=4) for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.tail[k].x,fighters[j].pos.y-f.tail[k].y)<fighters[j].r+0.4f) Damage(j,5,idx,nullptr,false,false,audio,soundOn); }
@@ -625,8 +630,8 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             if (p.pierce&&std::find(p.hitIds.begin(),p.hitIds.end(),j)!=p.hitIds.end()) continue;
             p.hitIds.push_back(j); Damage(j,p.dmg,p.ownerIdx,nullptr,p.hookPull,false,audio,soundOn);
             if (p.poisonHit) fighters[j].poison=std::max(fighters[j].poison,3.0f);
-            if (p.hookPull&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()) { Vector2 d={fighters[p.ownerIdx].pos.x-fighters[j].pos.x,fighters[p.ownerIdx].pos.y-fighters[j].pos.y}; float l=hypotf(d.x,d.y); if (l>0.1f) fighters[j].vel={(d.x/l)*12.0f,(d.y/l)*12.0f}; }
-            if (p.healOwner&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) fighters[p.ownerIdx].hp=std::min(fighters[p.ownerIdx].maxHp,fighters[p.ownerIdx].hp+6);
+            if (p.hookPull&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()) { Vector2 d={fighters[p.ownerIdx].pos.x-fighters[j].pos.x,fighters[p.ownerIdx].pos.y-fighters[j].pos.y}; float l=hypotf(d.x,d.y); if (l>0.1f) fighters[j].drift={(d.x/l)*14.0f,(d.y/l)*14.0f}; fighters[j].slow=std::max(fighters[j].slow,0.8f); }
+            if (p.healOwner&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) fighters[p.ownerIdx].hp=std::min(fighters[p.ownerIdx].maxHp,fighters[p.ownerIdx].hp+7);
             if (!p.pierce) { hit=true; break; }
         }
         if (hit||p.life<=0||p.pos.x<bounds.x-0.5f||p.pos.x>bounds.x+bounds.width+0.5f||p.pos.y<bounds.y-0.5f||p.pos.y>bounds.y+bounds.height+0.5f) projectiles.erase(projectiles.begin()+i);
@@ -639,26 +644,29 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             int best=-1; float bd=1e9f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0) { float d=hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y); if (d<bd) { bd=d; best=j; } }
             if (best>=0) { float a=atan2f(fighters[best].pos.y-h.pos.y,fighters[best].pos.x-h.pos.x), sp=(h.type==HazardType::TURRET)?14.0f:((h.type==HazardType::CANNON)?11.0f:8.0f); projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*sp,sinf(a)*sp},h.val>0?h.val:(h.type==HazardType::CANNON?8:5),h.type==HazardType::TURRET?Color{248,113,113,255}:Color{200,220,255,255},h.type==HazardType::CANNON?0.32f:0.20f,0,2.5f,h.type==HazardType::GRAVE_STONE,false,false,false,false,{}}); }
         }
-        if (h.type==HazardType::BOMB&&h.life<=0) {
-            Color bc=(h.val==1)?Color{96,165,250,255}:Color{255,145,45,255}; SpawnParticles(h.pos,bc,24,7.0f); shockwaves.push_back({h.pos,0.5f,3.4f,bc,0.35f,0.35f});
-            if (!demo) { Audio_Play(audio,SFX_BOOM,soundOn); shake=0.25f; }
-            for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y)<3.4f) { Damage(j,17,h.ownerIdx,nullptr,true,false,audio,soundOn); if (h.val==1) fighters[j].slow=1.2f; }
-            if (h.val==1) for (int k=0;k<6;k++) { float a=k*PI/3; projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*11.5f,sinf(a)*11.5f},5,{147,197,253,255},0.20f,0,0.9f,false,false,false,false,false,{}}); }
-            hazards.erase(hazards.begin()+i); continue;
+        if (h.type==HazardType::BOMB) {
+            bool prox=false; if (h.life<0.95f) for (const auto& ft:fighters) if (ft.team!=h.team&&ft.hp>0&&hypotf(ft.pos.x-h.pos.x,ft.pos.y-h.pos.y)<2.2f) { prox=true; break; }
+            if (h.life<=0||prox) {
+                Color bc=(h.val==1)?Color{96,165,250,255}:Color{255,145,45,255}; SpawnParticles(h.pos,bc,24,7.0f); shockwaves.push_back({h.pos,0.5f,3.4f,bc,0.35f,0.35f});
+                if (!demo) { Audio_Play(audio,SFX_BOOM,soundOn); shake=0.25f; }
+                for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y)<3.4f) { Damage(j,17,h.ownerIdx,nullptr,true,false,audio,soundOn); if (h.val==1) fighters[j].slow=1.2f; }
+                if (h.val==1) for (int k=0;k<6;k++) { float a=k*PI/3; projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*11.5f,sinf(a)*11.5f},6,{147,197,253,255},0.24f,0,0.9f,false,false,false,false,false,{}}); }
+                hazards.erase(hazards.begin()+i); continue;
+            }
         }
         for (int j=0;j<(int)fighters.size();j++) {
             auto& o=fighters[j]; if (o.hp<=0) continue;
             if (h.type==HazardType::POTION_HEAL&&o.team==h.team&&hypotf(o.pos.x-h.pos.x,o.pos.y-h.pos.y)<h.r+o.r) { if (h.tick<=0) { h.tick=0.5f; o.hp=std::min(o.maxHp,o.hp+5); } continue; }
             if (o.team==h.team) continue;
-            if (h.type==HazardType::RAIL) { if (fabsf(o.pos.x-h.pos.x)<h.w*0.5f+o.r&&fabsf(o.pos.y-h.pos.y)<h.h*0.5f+o.r&&h.tick<=0) { h.tick=0.4f; Damage(j,h.val?10:9,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
+            if (h.type==HazardType::RAIL) { if (fabsf(o.pos.x-h.pos.x)<h.w*0.5f+o.r&&fabsf(o.pos.y-h.pos.y)<h.h*0.5f+o.r&&h.tick<=0) { h.tick=0.55f; Damage(j,7,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
             else if (hypotf(o.pos.x-h.pos.x,o.pos.y-h.pos.y)<h.r+o.r) {
-                if (h.type==HazardType::WEB||h.type==HazardType::DARK_WEB) { o.slow=0.8f; if (h.tick<=0) { h.tick=0.45f; Damage(j,h.type==HazardType::DARK_WEB?6:4,h.ownerIdx,nullptr,false,false,audio,soundOn); if (h.type==HazardType::DARK_WEB&&h.ownerIdx>=0&&fighters[h.ownerIdx].hp>0) fighters[h.ownerIdx].hp=std::min(fighters[h.ownerIdx].maxHp,fighters[h.ownerIdx].hp+3); } }
-                else if (h.type==HazardType::FROST||h.type==HazardType::SLIME_BLOB) { o.slow=0.9f; if (h.tick<=0) { h.tick=0.5f; Damage(j,4,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
-                else if (h.type==HazardType::ACID||h.type==HazardType::POTION_POISON) { if (h.tick<=0) { h.tick=0.45f; Damage(j,5,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
-                else if (h.type==HazardType::DICE||h.type==HazardType::WDC_CELL) { char b[24]; int d=(int)roundf(h.val*2.2f); std::snprintf(b,24,"-%d #%d",d,h.val); Damage(j,d,h.ownerIdx,b,h.val>=6,false,audio,soundOn); h.life=0; break; }
+                if (h.type==HazardType::WEB||h.type==HazardType::DARK_WEB) { o.slow=0.8f; if (h.tick<=0) { h.tick=0.55f; Damage(j,h.type==HazardType::DARK_WEB?7:6,h.ownerIdx,nullptr,false,false,audio,soundOn); if (h.type==HazardType::DARK_WEB&&h.ownerIdx>=0&&fighters[h.ownerIdx].hp>0) fighters[h.ownerIdx].hp=std::min(fighters[h.ownerIdx].maxHp,fighters[h.ownerIdx].hp+3); } }
+                else if (h.type==HazardType::FROST||h.type==HazardType::SLIME_BLOB) { o.slow=0.9f; if (h.tick<=0) { h.tick=0.5f; Damage(j,h.type==HazardType::SLIME_BLOB?8:4,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
+                else if (h.type==HazardType::ACID||h.type==HazardType::POTION_POISON) { if (h.tick<=0) { h.tick=0.45f; Damage(j,h.type==HazardType::POTION_POISON?7:5,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
+                else if (h.type==HazardType::DICE||h.type==HazardType::WDC_CELL) { char b[24]; int d=(int)roundf(h.val*(h.type==HazardType::DICE?2.8f:2.2f)); std::snprintf(b,24,"-%d #%d",d,h.val); Damage(j,d,h.ownerIdx,b,h.val>=6,false,audio,soundOn); h.life=0; break; }
                 else if (h.type==HazardType::CACTUS||h.type==HazardType::SPIKE) { Damage(j,h.val>0?h.val:9,h.ownerIdx,nullptr,false,false,audio,soundOn); h.life=0; break; }
                 else if (h.type==HazardType::POISON_SPIKE) { o.poison=std::max(o.poison,4.0f); Damage(j,6,h.ownerIdx,"VELENO!",false,false,audio,soundOn); h.life=0; break; }
-                else if (h.type==HazardType::SHACKLE) { o.stun=1.25f; Damage(j,11,h.ownerIdx,"STORDITO!",true,false,audio,soundOn); h.life=0; break; }
+                else if (h.type==HazardType::SHACKLE) { o.stun=0.80f; Damage(j,14,h.ownerIdx,"STORDITO!",true,false,audio,soundOn); h.life=0; break; }
             }
         }
         if (h.life<=0) hazards.erase(hazards.begin()+i);

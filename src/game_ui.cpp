@@ -70,7 +70,7 @@ void PallaGame::LoadSettings() {
     if (f >> v >> fps >> vib >> kc >> th >> snd) { opt.volume = std::max(0.0f, std::min(1.0f, v)); opt.fps = (fps == 30 || fps == 120) ? fps : 60; opt.vibration = vib != 0; opt.killcam = kc != 0; opt.theme = std::max(0, std::min(3, th)); soundOn = snd != 0; }
 }
 void PallaGame::WriteSettings() const { std::ofstream f(settingsFile); if (f.is_open()) f << opt.volume << " " << opt.fps << " " << (opt.vibration ? 1 : 0) << " " << (opt.killcam ? 1 : 0) << " " << opt.theme << " " << (soundOn ? 1 : 0) << "\n"; }
-void PallaGame::ApplySettings() { SetMasterVolume(opt.volume); SetTargetFPS(opt.fps); SetArenaTheme(opt.theme); }
+void PallaGame::ApplySettings() { SetMasterVolume(opt.volume); SetTargetFPS(opt.fps); SetArenaTheme(opt.theme); NativeSetRefreshRate((float)opt.fps); }
 
 void PallaGame::LoadSave() { std::ifstream f(saveFile); if (!f.is_open()) return; std::string l; if (std::getline(f, l)) { std::istringstream iss(l); iss >> save.wins >> save.streak >> save.rp >> save.level >> save.xp >> save.bestWave; } if (save.level < 1) save.level = 1; }
 void PallaGame::WriteSave() const { std::ofstream f(saveFile); if (!f.is_open()) return; f << save.wins << " " << save.streak << " " << save.rp << " " << save.level << " " << save.xp << " " << save.bestWave << "\n"; }
@@ -296,14 +296,14 @@ void PallaGame::FinishMatch(bool won) {
 //  Studio AI: thread, risposte, salvataggio palla
 // ============================================================================
 void PallaGame::OpenAiChatStudio() {
-    if (!aiEditMode && (AiBusyHere() || aiUnseen)) { aiUnseen = false; state = GameState::AI_CHAT; SND(SFX_CLICK); return; }   // torni alla chat in corso, non ne inizia una nuova
+    if (!aiEditMode && (AiBusyHere() || aiUnseen)) { aiUnseen = false; state = GameState::AI_CHAT; SND(SFX_CLICK); return; }
     draftCustom = BallDef{}; draftCustom.name = "Nuova Palla"; draftCustom.rarity = Rarity::Epico; draftCustom.color = { 34, 211, 238, 255 };
     draftCustom.hp = 120; draftCustom.dmg = 8; draftCustom.speedMult = 1.0f; draftCustom.baseRadius = 1.15f; draftCustom.visualStyle = "none"; draftCustom.isCustom = true;
     chatHistory.clear();
-    ChatTurn g; g.isUser = false; g.text = "Ciao! Descrivimi la palla che vuoi: buchi neri, stop del tempo, laser rimbalzanti, ruba-abilità... La creo e la vedi subito in 3D.";
+    ChatTurn g; g.isUser = false; g.text = "Ciao! Descrivimi la palla che vuoi: buchi neri, stop del tempo, laser rimbalzanti, ruba-abilità... Usa Gemini oppure passa a 'Modo: Locale' per generare offline in 0 ms!";
     chatHistory.push_back(g); chatInput.clear(); chatStick = true; nativeTarget = 0; aiEditMode = false; aiJobId++; aiRetried = false; liveActive = false; if (aiBusy.load()) AiCancel(); Warmup();
     state = GameState::AI_CHAT; SND(SFX_CLICK);
-    if (geminiApiKey.empty()) { keyModal = true; modalKey.clear(); modalError.clear(); modalOffer = false; }
+    if (geminiApiKey.empty() && aiMode != 3) { keyModal = true; modalKey.clear(); modalError.clear(); modalOffer = false; }
 }
 
 void PallaGame::StartAiJob(AiJob kind, const std::string& hiddenTurn) {
@@ -337,7 +337,13 @@ void PallaGame::StartAiJob(AiJob kind, const std::string& hiddenTurn) {
 void PallaGame::SendAiChatMessage() {
     std::string msg = chatInput; while (!msg.empty() && (msg.back() == ' ' || msg.back() == '\n')) msg.pop_back();
     if (msg.empty()) return;
-    if (aiBusy.load()) { SetToast(AiBusyHere() ? "Gemini sta ancora lavorando: attendi o premi STOP" : "Un attimo, chiudo la richiesta precedente..."); return; }
+    if (aiBusy.load()) { SetToast(AiBusyHere() ? "AI al lavoro: attendi o premi STOP" : "Un attimo, chiudo la richiesta precedente..."); return; }
+    if (aiMode == 3) {
+        ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true;
+        AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt);
+        HandleAiResult(loc, AiJob::CHAT);
+        return;
+    }
     if (geminiApiKey.empty()) { keyModal = true; modalKey.clear(); modalError.clear(); return; }
     ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true; aiRetried = false;
     StartAiJob(AiJob::CHAT);
@@ -444,6 +450,8 @@ void PallaGame::AppendTyped(std::string& t, size_t maxLen, bool singleLine) {
 //  Logica per frame
 // ============================================================================
 void PallaGame::HandleBack() {
+    if (syntaxOpen) { syntaxOpen = false; return; }
+    if (codeOpen) { codeOpen = false; return; }
     if (diagOpen) { diagOpen = false; return; }
     if (ruleEdit) { ruleEdit = false; return; }
     if (keyModal) { keyModal = false; return; }
@@ -481,13 +489,28 @@ void PallaGame::Logic(float dt) {
         else if (nativeTarget == 3) { editDraft.name = in.nativeText.substr(0, 40); }
         else if (nativeTarget == 4) { editDraft.desc = in.nativeText.substr(0, 200); }
         else if (nativeTarget == 5) {
-            ParsedBallScript ps = ParseAIScript(in.nativeText);
-            if (!ps.rules.empty() || in.nativeText.find_first_not_of(" \n\r\t") == std::string::npos) { editDraft.scriptRules = ps.rules; SetToast(ps.warnings.empty() ? "Regole aggiornate" : "Regole aggiornate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
-            else SetToast("Nessuna regola valida nel testo");
+            codeBuf = in.nativeText;
+            ParsedBallScript ps = ParseAIScript(codeBuf);
+            if (!ps.rules.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) { editDraft.scriptRules = ps.rules; codeErr.clear(); SetToast(ps.warnings.empty() ? "Regole aggiornate" : "Regole aggiornate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
+            else codeErr = "Nessuna regola valida nel testo";
+        }
+        else if (nativeTarget == 6) {
+            std::string val = in.nativeText;
+            if (ruleTextTarget == 1) ruleDraft.cond = val;
+            else if (ruleTextTarget == 2) ruleDraft.amt = val;
+            else if (ruleTextTarget == 3) ruleDraft.interval = val;
+            else if (ruleTextTarget == 4) ruleDraft.strArg = val;
+            else if (ruleTextTarget == 5) ruleDraft.ang = val;
+            ruleTextTarget = 0;
         }
         nativeTarget = 0;
     }
     if (keyModal) { AppendTyped(modalKey, 220, true); if (in.enter && !aiBusy.load() && !modalKey.empty()) { modalError.clear(); StartAiJob(AiJob::VERIFY); } }
+    else if (codeOpen) { AppendTyped(codeBuf, 4000, false); }
+    else if (ruleEdit && ruleTextTarget > 0) {
+        std::string* tg = (ruleTextTarget==1?&ruleDraft.cond:(ruleTextTarget==2?&ruleDraft.amt:(ruleTextTarget==3?&ruleDraft.interval:(ruleTextTarget==4?&ruleDraft.strArg:&ruleDraft.ang))));
+        AppendTyped(*tg, 80, true); if (in.enter) ruleTextTarget = 0;
+    }
     else if (state == GameState::AI_CHAT) { AppendTyped(chatInput, 400, true); if (in.enter) SendAiChatMessage(); }
     else if (state == GameState::EDIT && editFocus != 0) {
         if (editFocus == 1) AppendTyped(editDraft.name, 22, true); else AppendTyped(editDraft.desc, 160, true);
@@ -566,7 +589,7 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
     } else if (state == GameState::ARENA || state == GameState::ROUND_END) RenderArena3D(activeMatch, curCam, globalTime);
 
     BeginMode2D(c2);
-    if (keyModal || trainSettings || diagOpen || ruleEdit) ui.enabled = false;
+    if (keyModal || trainSettings || diagOpen || ruleEdit || codeOpen || syntaxOpen) ui.enabled = false;
     switch (state) {
         case GameState::LOBBY: ScreenLobby(); break;
         case GameState::COLLECTION: ScreenCollection(); break;
@@ -586,6 +609,8 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
     if (keyModal) KeyModal();
     if (diagOpen) DiagModal();
     if (ruleEdit) RuleEditorModal();
+    if (codeOpen) CodeModal();
+    if (syntaxOpen) SyntaxModal();
     EndMode2D();
 }
 
@@ -739,7 +764,7 @@ void PallaGame::ScreenCollection() {
     Rectangle area = { cx, 148, cw, H - 148 - 10 };
     int cols = std::max(2, (int)((cw + 14) / 214.0f)); float gap = 14, cwid = (cw - gap * (cols - 1)) / cols, ch = 268;
     std::vector<const BallDef*> items; for (const auto& b : GetBallCatalog()) if (!b.deleted && (rarFilter < 0 || (int)b.rarity == rarFilter)) items.push_back(&b);
-    int off = collPick ? 0 : 1; int total = (int)items.size() + off; int rows = (total + cols - 1) / cols; float contentH = rows * (ch + gap) + 8, maxScroll = std::max(0.0f, contentH - area.height);
+    int off = collPick ? 0 : 2; int total = (int)items.size() + off; int rows = (total + cols - 1) / cols; float contentH = rows * (ch + gap) + 8, maxScroll = std::max(0.0f, contentH - area.height);
     const InputState& in = ui.in;
     if (ui.enabled && ui.Inside(area, in.pos)) collScroll -= in.wheel * 60.0f;
     if (ui.enabled && in.down && ui.Inside(area, in.pressPos)) collScroll -= in.dragDy;
@@ -756,8 +781,17 @@ void PallaGame::ScreenCollection() {
             float px = q.x + q.width * 0.5f, py = q.y + 74; DrawCircleV({ px, py }, 38, A(Pal::Cyan, 0.18f));
             DrawRectangleRounded({ px - 3.5f, py - 20, 7, 40 }, 1.0f, 6, Pal::Cyan); DrawRectangleRounded({ px - 20, py - 3.5f, 40, 7 }, 1.0f, 6, Pal::Cyan);
             ui.TextC("CREA CON AI", px, q.y + 148, 19, Pal::Text, true);
-            ui.Wrap(AiBusyHere() ? "Gemini sta lavorando... tocca per tornare alla chat." : (aiUnseen ? "Palla pronta! Tocca per vederla." : "Descrivi una palla a Gemini e la vedi subito in 3D."), q.x + 16, q.y + 172, q.width - 32, 13, (AiBusyHere() || aiUnseen) ? Pal::Cyan : Pal::Muted, true, false, 3);
+            ui.Wrap(AiBusyHere() ? "AI al lavoro... tocca per tornare alla chat." : (aiUnseen ? "Palla pronta! Tocca per vederla." : "Descrivi una palla a Gemini o usa l'AI Locale offline."), q.x + 16, q.y + 172, q.width - 32, 13, (AiBusyHere() || aiUnseen) ? Pal::Cyan : Pal::Muted, true, false, 3);
             if (ui.Click(r) && visible) { OpenAiChatStudio(); break; }
+        } else if (i == 1 && !collPick) {
+            bool held = ui.Held(r) && visible; Rectangle q = r; if (held) q.y += 2;
+            ui.Panel(q, 16, { 16, 30, 42, 250 }, A(Pal::Green, 0.85f), 2.2f);
+            DrawRectangleRounded({ q.x + 3, q.y + 3, q.width - 6, 100 }, 0.25f, 10, A(Pal::Green, 0.12f));
+            float px = q.x + q.width * 0.5f, py = q.y + 74; DrawCircleV({ px, py }, 38, A(Pal::Green, 0.18f));
+            DrawRectangleRounded({ px - 18, py - 18, 36, 36 }, 0.25f, 6, Pal::Green); DrawRectangleRounded({ px - 10, py - 10, 20, 20 }, 0.25f, 4, { 16, 30, 42, 255 });
+            ui.TextC("CREA SENZA AI", px, q.y + 148, 19, Pal::Text, true);
+            ui.Wrap("Editor manuale completo: statistiche, buchi neri, stop tempo o codice Python.", q.x + 16, q.y + 172, q.width - 32, 13, Pal::Muted, true, false, 3);
+            if (ui.Click(r) && visible) { OpenEditorForNew(); break; }
         } else {
             const BallDef* d = items[i - off];
             int act = BallCard(d, r, false, true, collPick ? 2 : 1);
@@ -776,13 +810,13 @@ void PallaGame::ScreenAiChat() {
     DrawRectangle(0, 0, (int)std::ceil(W), 58, { 8, 12, 24, 235 }); DrawRectangle(0, 57, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
     if (ui.Button({ 14, 9, 118, 40 }, "Indietro", Pal::PanelHi, Pal::Text, 16)) { if (aiEditMode) state = GameState::EDIT; else Go(GameState::COLLECTION); return; }
     ui.Text("AI STUDIO", 148, 9, 26, Pal::Text, true);
-    ui.Text(AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str(), 150, 36, 12.5f, Pal::Muted);
+    ui.Text(aiMode == 3 ? "AI Locale Offline (0 ms, senza internet)" : (AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str()), 150, 36, 12.5f, aiMode == 3 ? Pal::Green : Pal::Muted);
     bool hasKey = !geminiApiKey.empty();
     if (ui.Button({ W - 354.0f, 9, 196, 40 }, hasKey ? "API Key: OK (cambia)" : "IMPOSTA API KEY", hasKey ? Color{ 28, 92, 62, 255 } : Pal::Orange, hasKey ? Pal::Text : Color{ 40, 20, 4, 255 }, 15)) { keyModal = true; modalKey = geminiApiKey; modalError.clear(); modalOffer = false; }
     if (ui.Button({ W - 150.0f, 9, 136, 40 }, "Ottieni key", Pal::Blue, WHITE, 15)) OpenURL("https://aistudio.google.com/apikey");
-    { static const char* modeNm[3] = { "Modo: Turbo", "Modo: Veloce", "Modo: Accurata" };
-      static const char* modeTip[3] = { "Turbo: modello lite, risposte velocissime (meno precise sulle palle complesse)", "Veloce: Gemini Flash con pensiero minimo (consigliato)", "Accurata: Gemini Flash che ragiona di più, un po' più lenta" };
-      if (ui.Chip({ W - 484.0f, 14, 118, 30 }, modeNm[aiMode], Pal::Gold, true, 13.0f)) { aiMode = (aiMode + 1) % 3; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); }
+    { static const char* modeNm[4] = { "Modo: Turbo", "Modo: Veloce", "Modo: Accurata", "Modo: Locale" };
+      static const char* modeTip[4] = { "Turbo: Gemini Lite velocissimo", "Veloce: Gemini Flash atomico (consigliato)", "Accurata: Gemini Flash con ragionamento", "Locale (Offline): AI integrata 0 ms senza internet né API key!" };
+      if (ui.Chip({ W - 484.0f, 14, 118, 30 }, modeNm[aiMode % 4], aiMode == 3 ? Pal::Green : Pal::Gold, true, 13.0f)) { aiMode = (aiMode + 1) % 4; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); }
       if (ui.Chip({ W - 596.0f, 14, 100, 30 }, "Test rete", Pal::Cyan, false, 13.0f)) { diagOpen = true; StartDiag(); } }
 
     float rw = 340, gap = 14; Rectangle chat = { 14, 68, W - 28 - rw - gap, H - 80 }, side = { W - 14 - rw, 68, rw, H - 80 };
@@ -1127,12 +1161,34 @@ static void ApplyDraftTo(BallDef& dst, const BallDef& src) {
     if (dst.isCustom) dst.customPrompt = ScriptText(dst);   // il testo salvato resta coerente con quello che vedi
 }
 
+static std::string NewCustomId();
+
 void PallaGame::OpenEditor(BallDef* b) {
-    editTarget = b; editDraft = *b; editBuiltin = !b->isCustom; editFocus = 0; aiEditMode = false; editScroll = 0; editTab = 0; state = GameState::EDIT; SND(SFX_CLICK);
+    editTarget = b; editDraft = *b; editBuiltin = !b->isCustom; editFocus = 0; aiEditMode = false; editScroll = 0; editTab = 0; editRated = false; state = GameState::EDIT; SND(SFX_CLICK);
+}
+
+void PallaGame::OpenEditorForNew() {
+    editTarget = nullptr; editBuiltin = false;
+    editDraft = BallDef{}; editDraft.name = "Nuova Palla"; editDraft.rarity = Rarity::Epico;
+    editDraft.color = { 56, 189, 248, 255 }; editDraft.hp = 130; editDraft.dmg = 8;
+    editDraft.speedMult = 1.0f; editDraft.baseRadius = 1.15f; editDraft.visualStyle = "none";
+    editDraft.isCustom = true; editDraft.desc = "Palla creata senza AI nell'editor.";
+    editFocus = 0; aiEditMode = false; editScroll = 0; editTab = 0; editRated = false;
+    state = GameState::EDIT; SND(SFX_CLICK);
 }
 
 void PallaGame::SaveEdit() {
-    if (!editTarget) return;
+    if (!editTarget) {
+        BallDef b = editDraft; b.isCustom = true; b.deleted = false; b.id = NewCustomId();
+        ApplyDraftTo(b, editDraft);
+        if (b.desc.empty()) b.desc = "Creata nell'editor (" + std::to_string(b.scriptRules.size()) + " regole)";
+        GetBallCatalog().push_back(b); save.customIds.push_back(b.id);
+        WriteCustomBalls(); WriteSave();
+        spriteQueue.push_back(&GetBallCatalog().back());
+        SetToast("Palla \"" + b.name + "\" creata e salvata!");
+        aiEditMode = false; state = GameState::COLLECTION; collScroll = 1e6f; SND(SFX_WIN);
+        return;
+    }
     ApplyDraftTo(*editTarget, editDraft);
     if (editBuiltin) { editedIds.insert(editTarget->id); WriteEdits(); } else WriteCustomBalls();
     spriteRefresh.push_back(editTarget); SetToast("Palla \"" + editTarget->name + "\" aggiornata!");
@@ -1286,17 +1342,16 @@ void PallaGame::ScreenEdit() {
         }
     } else {
         char rt[40]; std::snprintf(rt, sizeof(rt), "ABILITÀ (%d)", (int)editDraft.scriptRules.size()); ui.Text(rt, rx, top + 6, 13, Pal::Cyan, true);
-        if (ui.Button({ rx + 96, top, 150, 28 }, "+ Nuova abilità", Pal::Green, { 6, 30, 18, 255 }, 13)) { if (editDraft.scriptRules.size() < 12) OpenRuleEditor(-1); else SetToast("Massimo 12 abilità per palla"); }
+        if (ui.Button({ rx + 92, top, 136, 28 }, "+ Nuova abilità", Pal::Green, { 6, 30, 18, 255 }, 12.5f)) { if (editDraft.scriptRules.size() < 12) OpenRuleEditor(-1); else SetToast("Massimo 12 abilità per palla"); }
         float bx = rx + rw;
-#ifdef __ANDROID__
-        bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Testo", Pal::PanelHi, Pal::Text, 12.5f)) { nativeTarget = 5; OpenNativeInputDialog("Regole (una per riga, formato RULE:)", RulesToText(editDraft.scriptRules)); } bx -= 8;
-#endif
-        bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Incolla", Pal::PanelHi, Pal::Text, 12.5f)) {
+        bx -= 84; if (ui.Button({ bx, top, 84, 28 }, "Sintassi", Pal::PanelHi, Pal::Gold, 12.5f)) { syntaxOpen = true; SND(SFX_CLICK); } bx -= 6;
+        bx -= 118; if (ui.Button({ bx, top, 118, 28 }, "Codice / Python", Pal::PanelHi, Pal::Cyan, 12.5f)) { codePython = true; codeBuf = RulesToPython(editDraft.scriptRules); codeErr.clear(); codeOpen = true; SND(SFX_CLICK); } bx -= 6;
+        bx -= 84; if (ui.Button({ bx, top, 84, 28 }, "Incolla", Pal::PanelHi, Pal::Text, 12.5f)) {
             ParsedBallScript ps = ParseAIScript(ClipGet());
             if (!ps.rules.empty()) { editDraft.scriptRules = ps.rules; SetToast(ps.warnings.empty() ? "Regole incollate" : "Regole incollate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
             else SetToast("Negli appunti non ci sono regole valide");
         }
-        bx -= 8; bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Copia", Pal::PanelHi, Pal::Text, 12.5f)) { ClipSet(RulesToText(editDraft.scriptRules)); SetToast("Regole copiate negli appunti"); }
+        bx -= 6; bx -= 104; if (ui.Button({ bx, top, 104, 28 }, "Copia Python", Pal::PanelHi, Pal::Text, 12.5f)) { ClipSet(RulesToPython(editDraft.scriptRules)); SetToast("Codice Python copiato negli appunti"); }
         Rectangle list = { rx, top + 38, rw, std::max(60.0f, by - 10 - (top + 38)) };
         ui.Panel(list, 12, { 14, 20, 38, 255 }, { 50, 64, 100, 200 }, 1.2f, false);
         float rowH = 30, contentH = std::max(1, (int)editDraft.scriptRules.size()) * rowH + 8, maxScroll = std::max(0.0f, contentH - list.height);
@@ -1637,22 +1692,22 @@ void PallaGame::DiagModal() {
 //  EDITOR MANUALE DELLE ABILITA' (senza AI): QUANDO scatta, COSA fa, con quali PARAMETRI
 // ============================================================================
 namespace {
-enum { P_AMT = 1, P_CNT = 2, P_DUR = 4, P_RAD = 8, P_SPD = 16, P_BNC = 32, P_HOME = 64, P_PIERCE = 128, P_TRACK = 256 };
-enum { CH_POS = 1, CH_TGT_ES = 2, CH_TGT_NA = 4, CH_STAT = 8, CH_HAZ = 16, CH_GRAV = 32, CH_TELE = 64 };
+enum { P_AMT = 1, P_CNT = 2, P_DUR = 4, P_RAD = 8, P_SPD = 16, P_BNC = 32, P_HOME = 64, P_PIERCE = 128, P_TRACK = 256, P_WH = 512, P_VAR = 1024, P_IGN = 2048, P_ANG = 4096 };
+enum { CH_POS = 1, CH_TGT_ES = 2, CH_TGT_NA = 4, CH_STAT = 8, CH_HAZ = 16, CH_GRAV = 32, CH_TELE = 64, CH_TXT = 128 };
 struct ActUi { const char* name; const char* label; int cat; int params; int chips; };
 const ActUi kActs[] = {
-    { "PROJ", "Proiettili", 0, P_AMT | P_CNT | P_SPD | P_RAD | P_BNC | P_HOME | P_PIERCE, 0 }, { "LASER", "Laser rimbalzanti", 0, P_AMT | P_CNT | P_BNC, 0 },
-    { "ULTRA_BEAM", "Raggio continuo", 0, P_AMT | P_DUR | P_BNC | P_TRACK, 0 }, { "DAMAGE", "Danno diretto", 0, P_AMT, CH_TGT_NA },
-    { "EXPLODE", "Esplosione", 0, P_AMT | P_RAD, 0 }, { "SHOCKWAVE", "Onda d'urto", 0, P_AMT | P_RAD, 0 },
-    { "HEAL", "Cura", 1, P_AMT, 0 }, { "STEAL_HP", "Ruba vita", 1, P_AMT, 0 }, { "ADD_STAT", "Potenziamento", 1, P_AMT, CH_STAT },
-    { "TELEPORT", "Teletrasporto", 2, 0, CH_TELE }, { "DASH", "Scatto", 2, P_SPD, 0 }, { "INVERT_VEL", "Inverti rotta", 2, 0, CH_TGT_ES },
+    { "PROJ", "Proiettili", 0, P_AMT | P_CNT | P_SPD | P_RAD | P_BNC | P_HOME | P_PIERCE | P_ANG, 0 }, { "LASER", "Laser rimbalzanti", 0, P_AMT | P_CNT | P_BNC | P_ANG, 0 },
+    { "ULTRA_BEAM", "Raggio continuo", 0, P_AMT | P_DUR | P_BNC | P_TRACK | P_ANG, 0 }, { "DAMAGE", "Danno diretto", 0, P_AMT | P_IGN, CH_TGT_NA },
+    { "EXPLODE", "Esplosione", 0, P_AMT | P_RAD | P_IGN, 0 }, { "SHOCKWAVE", "Onda d'urto", 0, P_AMT | P_RAD | P_IGN, 0 },
+    { "HEAL", "Cura", 1, P_AMT, 0 }, { "STEAL_HP", "Ruba vita", 1, P_AMT | P_IGN, 0 }, { "ADD_STAT", "Potenziamento", 1, P_AMT, CH_STAT },
+    { "TELEPORT", "Teletrasporto", 2, 0, CH_TELE }, { "DASH", "Scatto", 2, P_SPD | P_ANG, 0 }, { "INVERT_VEL", "Inverti rotta", 2, 0, CH_TGT_ES },
     { "SET_POS", "Sposta in un punto", 2, 0, CH_POS }, { "SET_VEL", "Cambia direzione", 2, 0, CH_GRAV },
     { "STUN", "Stordimento", 3, P_DUR, CH_TGT_ES }, { "SLOW", "Rallentamento", 3, P_DUR, CH_TGT_ES }, { "POISON", "Veleno", 3, P_AMT | P_DUR, 0 },
     { "PULL", "Attira il nemico", 3, P_SPD, 0 }, { "PUSH", "Respingi il nemico", 3, P_SPD, 0 }, { "TIME_SCALE", "Tempo lento o fermo", 3, P_AMT | P_DUR, CH_TGT_NA },
-    { "GRAVITY_FLIP", "Gravità", 3, P_DUR, CH_GRAV }, { "FREEZE_PROJ", "Cancella i proiettili", 3, 0, 0 },
-    { "BLACK_HOLE", "Buco nero", 4, P_AMT | P_DUR | P_RAD | P_SPD, CH_POS }, { "WALL_BARRIER", "Muro temporaneo", 4, P_DUR, CH_POS },
+    { "GRAVITY_FLIP", "Gravità", 3, P_DUR, CH_GRAV | CH_TGT_NA }, { "FREEZE_PROJ", "Cancella i proiettili", 3, 0, 0 },
+    { "BLACK_HOLE", "Buco nero", 4, P_AMT | P_DUR | P_RAD | P_SPD, CH_POS }, { "WALL_BARRIER", "Muro temporaneo", 4, P_DUR | P_WH | P_BNC, CH_POS },
     { "HAZARD", "Trappola o zona", 4, P_AMT | P_DUR | P_RAD, CH_HAZ | CH_POS }, { "SPAWN_MINION", "Cloni", 4, P_AMT | P_CNT, 0 }, { "SPAWN_TURRET", "Torretta", 4, P_AMT | P_DUR, 0 },
-    { "STEAL_ABILITY", "Ruba l'abilità", 5, 0, 0 }, { "SET_VAR", "Imposta variabile", 5, P_AMT, 0 }, { "DRAW_FX", "Mostra un testo", 5, 0, 0 },
+    { "STEAL_ABILITY", "Ruba l'abilità", 5, 0, 0 }, { "SET_VAR", "Imposta variabile", 5, P_AMT | P_VAR, 0 }, { "DRAW_FX", "Mostra un testo", 5, 0, CH_TXT },
 };
 const int kNumActs = (int)(sizeof(kActs) / sizeof(kActs[0]));
 const char* kCatName[6] = { "Attacco", "Cura e potenziamenti", "Movimento", "Controllo", "Zone ed evocazioni", "Speciali" };
@@ -1704,7 +1759,7 @@ void ActDefaults(ScriptRule& r, const ActUi& a) {
 }
 
 void PallaGame::OpenRuleEditor(int idx) {
-    ruleIdx = idx; rulePage = 0;
+    ruleIdx = idx; rulePage = 0; ruleTextTarget = 0;
     if (idx >= 0 && idx < (int)editDraft.scriptRules.size()) ruleDraft = editDraft.scriptRules[idx];
     else { ruleDraft = ScriptRule{}; ruleDraft.trig = VmTrig::EVERY; ruleDraft.interval = "2"; ActDefaults(ruleDraft, kActs[0]); }
     const ActUi* a = FindAct(VmActName(ruleDraft.act)); ruleCat = a ? a->cat : 0; ruleEdit = true; SND(SFX_CLICK);
@@ -1737,13 +1792,18 @@ void PallaGame::RuleEditorModal() {
         ui.Text("QUANDO SCATTA", x, y, 12, Pal::Green, true); y += 18;
         int t = chips(y, 8, 4, (int)ruleDraft.trig, [&](int i) { return kTrigName[i]; }, Pal::Cyan); if (t >= 0) ruleDraft.trig = (VmTrig)t; y += rows(8, 4) * 36.0f + 4;
         ui.Text(kTrigTip[(int)ruleDraft.trig], x, y, 13, Pal::Muted); y += 26;
-        if (ruleDraft.trig == VmTrig::EVERY) numRow(801, "OGNI QUANTI SECONDI", ruleDraft.interval, 2.0f, 0.2f, 30.0f, 0.1f, false, { x, y, w, 62 });
-        else if (ruleDraft.trig == VmTrig::WHEN) {
+        if (ruleDraft.trig == VmTrig::EVERY) numRow(801, "OGNI QUANTI SECONDI", ruleDraft.interval, 2.0f, 0.2f, 30.0f, 0.1f, false, { x, y, w - 150, 62 });
+        if (ruleDraft.trig == VmTrig::EVERY && ui.Button({ x + w - 138, y + 16, 138, 32 }, "Formula", Pal::PanelHi, Pal::Gold, 13)) { ruleTextTarget = 3; nativeTarget = 6; OpenNativeInputDialog("Intervallo (es. 1.5 o 2-hppct/100)", ruleDraft.interval); }
+        if (ruleDraft.trig == VmTrig::WHEN) {
             ui.Text("CONDIZIONE", x, y, 12, Pal::Green, true); y += 18; int sel = -1; for (int i = 0; i < 10; i++) if (ruleDraft.cond == kConds[i].expr) sel = i;
             int c = chips(y, 10, 5, sel, [&](int i) { return kConds[i].label; }, Pal::Orange); if (c >= 0) ruleDraft.cond = kConds[c].expr; y += rows(10, 5) * 36.0f + 4;
-            ui.Text(("Formula attuale:  " + ruleDraft.cond).c_str(), x, y, 13, Pal::Muted); y += 22;
+            ui.Text(("Formula attuale:  " + ruleDraft.cond).c_str(), x, y + 4, 13, Pal::Gold);
+            if (ui.Button({ x + w - 160, y - 2, 160, 28 }, "Modifica formula", Pal::PanelHi, Pal::Gold, 12.5f)) { ruleTextTarget = 1; nativeTarget = 6; OpenNativeInputDialog("Condizione (es. hppct<40 && dist<5)", ruleDraft.cond); }
+            y += 26;
         }
-        if (ui.Chip({ x, std::max(y + 10, r.y + 330.0f), 260, 32 }, ruleDraft.once ? "Una sola volta: SÌ" : "Una sola volta: NO", Pal::Gold, ruleDraft.once, 13)) ruleDraft.once = !ruleDraft.once;
+        float fy = std::max(y + 8, r.y + 332.0f);
+        if (ui.Chip({ x, fy, 210, 32 }, ruleDraft.once ? "Una sola volta: SÌ" : "Una sola volta: NO", Pal::Gold, ruleDraft.once, 13)) ruleDraft.once = !ruleDraft.once;
+        { float rv = (float)ruleDraft.repeat; bool rch = false; rv = StatRow(809, "RIPETI VOLTE", rv, 1, 12, 1, 12, 1, "%.0f", Pal::Purple, { x + 230, fy - 14, w - 230, 58 }, true, &rch); if (rch) ruleDraft.repeat = (int)rv; }
     } else if (rulePage == 1) {   // ---------- COSA FA ----------
         ui.Text("CATEGORIA", x, y, 12, Pal::Green, true); y += 18;
         int c = chips(y, 6, 3, ruleCat, [&](int i) { return kCatName[i]; }, Pal::Purple); if (c >= 0) ruleCat = c; y += rows(6, 3) * 36.0f + 8;
@@ -1776,11 +1836,26 @@ void PallaGame::RuleEditorModal() {
         if (pm & P_DUR) numRow(813, "DURATA (SECONDI)", ruleDraft.dur, 3.0f, 0.2f, 12.0f, 0.2f, false, place());
         if (pm & P_RAD) numRow(814, an == "PROJ" ? "GROSSEZZA" : "RAGGIO", ruleDraft.rad, 2.5f, 0.2f, 10.0f, 0.1f, false, place());
         if (pm & P_SPD) numRow(815, an == "BLACK_HOLE" ? "FORZA DI ATTRAZIONE" : "VELOCITÀ", ruleDraft.spd, 12.0f, 1.0f, 40.0f, 1.0f, true, place());
-        if (pm & P_BNC) { float v = (float)ruleDraft.bnc; bool ch = false; v = StatRow(816, "RIMBALZI SUI MURI", v, 0, 8, 0, 8, 1, "%.0f", Pal::Cyan, place(), true, &ch); if (ch) ruleDraft.bnc = (int)v; }
-        y += ((k + 1) / 2) * 62.0f + 4; float fx = x; int nf = ((pm & P_HOME) ? 1 : 0) + ((pm & P_PIERCE) ? 1 : 0) + ((pm & P_TRACK) ? 1 : 0); float fw = nf ? (w - (nf - 1) * 8.0f) / nf : 0;
-        if (pm & P_HOME) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.homing ? "Insegue il nemico: SÌ" : "Insegue il nemico: NO", Pal::Green, ruleDraft.homing, 13)) ruleDraft.homing = !ruleDraft.homing; fx += fw + 8; }
-        if (pm & P_PIERCE) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.pierce ? "Trapassa: SÌ" : "Trapassa: NO", Pal::Green, ruleDraft.pierce, 13)) ruleDraft.pierce = !ruleDraft.pierce; fx += fw + 8; }
-        if (pm & P_TRACK) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.track ? "Segue il nemico: SÌ" : "Ruota su se' stesso", Pal::Green, ruleDraft.track, 13)) ruleDraft.track = !ruleDraft.track; }
+        if (pm & P_BNC) { float v = (float)ruleDraft.bnc; bool ch = false; v = StatRow(816, an == "WALL_BARRIER" ? "RIFLETTE PROIETTILI (0/1)" : "RIMBALZI SUI MURI", v, 0, an == "WALL_BARRIER" ? 1 : 8, 0, an == "WALL_BARRIER" ? 1 : 8, 1, "%.0f", Pal::Cyan, place(), true, &ch); if (ch) ruleDraft.bnc = (int)v; }
+        if (pm & P_WH) { numRow(817, "LARGHEZZA MURO", ruleDraft.w, 3.5f, 0.5f, 12.0f, 0.5f, false, place()); numRow(818, "ALTEZZA MURO", ruleDraft.h, 0.8f, 0.4f, 12.0f, 0.2f, false, place()); }
+        if (pm & P_VAR) { float v = (float)ruleDraft.varIdx; bool ch = false; v = StatRow(819, "VARIABILE (v0..v5)", v, 0, 5, 0, 5, 1, "v%.0f", Pal::Gold, place(), true, &ch); if (ch) ruleDraft.varIdx = (int)v; }
+        y += ((k + 1) / 2) * 62.0f + 4;
+        if (pm & P_ANG) {
+            static const char* angN[5] = { "Mira nemico", "A caso", "Destra 0", "Basso 90", "Opposto" };
+            static const char* angE[5] = { "angle", "rand(0,2*pi)", "0", "pi*0.5", "angle+pi" };
+            int asel = -1; for (int i = 0; i < 5; i++) if (ruleDraft.ang == angE[i]) asel = i;
+            int ac = chips(y, 5, 5, asel, [&](int i) { return angN[i]; }, Pal::Purple); if (ac >= 0) ruleDraft.ang = angE[ac]; y += 38;
+        }
+        if (a->chips & CH_TXT) {
+            ui.Text(("Testo mostrato:  \"" + ruleDraft.strArg + "\"").c_str(), x, y + 6, 14, Pal::Text);
+            if (ui.Button({ x + w - 180, y, 180, 32 }, "Cambia testo", Pal::PanelHi, Pal::Cyan, 13)) { ruleTextTarget = 4; nativeTarget = 6; OpenNativeInputDialog("Testo sopra la palla", ruleDraft.strArg); }
+            y += 38;
+        }
+        float fx = x; int nf = ((pm & P_HOME) ? 1 : 0) + ((pm & P_PIERCE) ? 1 : 0) + ((pm & P_TRACK) ? 1 : 0) + ((pm & P_IGN) ? 1 : 0); float fw = nf ? (w - (nf - 1) * 8.0f) / nf : 0;
+        if (pm & P_HOME) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.homing ? "Insegue: SÌ" : "Insegue: NO", Pal::Green, ruleDraft.homing, 12.5f)) ruleDraft.homing = !ruleDraft.homing; fx += fw + 8; }
+        if (pm & P_PIERCE) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.pierce ? "Trapassa: SÌ" : "Trapassa: NO", Pal::Green, ruleDraft.pierce, 12.5f)) ruleDraft.pierce = !ruleDraft.pierce; fx += fw + 8; }
+        if (pm & P_TRACK) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.track ? "Segue nemico: SÌ" : "Ruota su sé", Pal::Green, ruleDraft.track, 12.5f)) ruleDraft.track = !ruleDraft.track; fx += fw + 8; }
+        if (pm & P_IGN) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.ignoreShield ? "Ignora scudo: SÌ" : "Ignora scudo: NO", Pal::Orange, ruleDraft.ignoreShield, 12.5f)) ruleDraft.ignoreShield = !ruleDraft.ignoreShield; }
         if (pm == 0 && !a->chips) ui.Text("Questa azione non ha parametri: scatta e basta.", x, y, 14, Pal::Muted);
     }
     // ---------- barra in basso ----------
@@ -1790,4 +1865,73 @@ void PallaGame::RuleEditorModal() {
         if (ruleIdx >= 0 && ruleIdx < (int)editDraft.scriptRules.size()) editDraft.scriptRules[ruleIdx] = ruleDraft; else if (editDraft.scriptRules.size() < 12) editDraft.scriptRules.push_back(ruleDraft);
         ruleEdit = false; SetToast("Abilità salvata nella palla (ricorda di premere SALVA)"); SND(SFX_WIN);
     }
+}
+
+// ============================================================================
+//  Editor Codice / Python + Guida Sintassi (creazione manuale avanzata)
+// ============================================================================
+void PallaGame::CodeModal() {
+    ui.enabled = true;
+    DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 200 });
+    Rectangle r = { W * 0.5f - 360, std::max(10.0f, H * 0.5f - 255), 720, std::min(510.0f, H - 20.0f) };
+    ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Cyan, 0.75f), 1.8f);
+    ui.Text("Codice Abilità (Python o RULE:)", r.x + 24, r.y + 16, 22, Pal::Text, true);
+    if (ui.Chip({ r.x + r.width - 210, r.y + 14, 186, 30 }, codePython ? "Vista: Python semplice" : "Vista: RULE:", Pal::Purple, true, 12.5f)) {
+        ParsedBallScript ps = ParseAIScript(codeBuf);
+        codePython = !codePython;
+        if (!ps.rules.empty()) codeBuf = codePython ? RulesToPython(ps.rules) : RulesToText(ps.rules);
+    }
+    Rectangle box = { r.x + 24, r.y + 56, r.width - 48, r.height - 180 };
+    ui.Panel(box, 12, { 10, 15, 28, 255 }, Pal::Border, 1.3f, false);
+    ui.ScissorBegin({ box.x + 4, box.y + 4, box.width - 8, box.height - 8 });
+    if (codeBuf.empty()) ui.Text("Scrivi o incolla qui le regole (es. ogni(2.0): laser(danno=10, rimbalzi=2))", box.x + 12, box.y + 12, 13.5f, Pal::Dim);
+    else ui.Wrap(codeBuf + (((int)(globalTime * 2) & 1) ? "|" : ""), box.x + 12, box.y + 10, box.width - 24, 13.5f, Pal::Text, true);
+    ui.ScissorEnd();
+    if (ui.Click(box)) {
+#ifdef __ANDROID__
+        nativeTarget = 5; OpenNativeInputDialog("Codice palla (Python o RULE:)", codeBuf);
+#endif
+    }
+    if (!codeErr.empty()) ui.Text(ui.Fit(codeErr, r.width - 48, 13.5f).c_str(), r.x + 24, box.y + box.height + 8, 13.5f, Pal::Red, true);
+    float ty = box.y + box.height + 30;
+    if (ui.Button({ r.x + 24, ty, 130, 36 }, "Copia", Pal::PanelHi, Pal::Text, 14)) { ClipSet(codeBuf); SetToast("Codice copiato!"); }
+    if (ui.Button({ r.x + 162, ty, 140, 36 }, "Incolla testo", Pal::PanelHi, Pal::Text, 14)) { std::string c = ClipGet(); if (!c.empty()) { codeBuf = c; codeErr.clear(); } else SetToast("Appunti vuoti"); }
+    if (ui.Button({ r.x + 310, ty, 140, 36 }, "Guida sintassi", Pal::PanelHi, Pal::Gold, 14)) syntaxOpen = true;
+#ifdef __ANDROID__
+    if (ui.Button({ r.x + 458, ty, 140, 36 }, "Tastiera", Pal::Blue, WHITE, 14)) { nativeTarget = 5; OpenNativeInputDialog("Codice palla", codeBuf); }
+#endif
+    float fy = r.y + r.height - 58;
+    if (ui.Button({ r.x + 24, fy, 150, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) codeOpen = false;
+    if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {
+        ParsedBallScript ps = ParseAIScript(codeBuf);
+        if (!ps.rules.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) {
+            if (!ps.name.empty()) editDraft.name = ps.name;
+            editDraft.scriptRules = ps.rules; codeOpen = false; codeErr.clear();
+            SetToast(ps.warnings.empty() ? "Regole applicate!" : "Applicate (" + std::to_string(ps.warnings.size()) + " ignorate)"); SND(SFX_WIN);
+        } else { codeErr = "Nessuna regola valida riconosciuta. Controlla la guida sintassi."; SND(SFX_KO); }
+    }
+}
+
+void PallaGame::SyntaxModal() {
+    ui.enabled = true;
+    DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 210 });
+    Rectangle r = { W * 0.5f - 360, std::max(10.0f, H * 0.5f - 255), 720, std::min(510.0f, H - 20.0f) };
+    ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Gold, 0.75f), 1.8f);
+    ui.Text("Guida rapida linguaggio Python / Semplice", r.x + 24, r.y + 16, 21, Pal::Gold, true);
+    static const char* doc =
+        "Puoi creare palle scrivendo righe semplici (incollandole in 'Importa palla' o in 'Codice / Python'):\n\n"
+        "Statistiche opzionali (se importi una palla intera):\n"
+        "  nome = \"Tempesta\"   rarita = \"ULTRA\"   hp = 160   dmg = 8   velocita = 1.2\n"
+        "  colore = (120, 80, 255)   stile = \"orbit\"   scudo = 60   regen = 3\n\n"
+        "Trigger (quando scatta):  ogni(2.0):   sul_muro():   al_colpo():   se_colpita():\n"
+        "  all_inizio():   se_uccide():   quando(\"hppct < 40\", una_volta=1):\n\n"
+        "Azioni speciali:\n"
+        "  proiettili(danno=8, quantita=3, velocita=14, rimbalzi=2, insegue=1)\n"
+        "  laser(danno=10, quantita=2, rimbalzi=3)   |   raggio_ultra(danno=4, durata=2.5)\n"
+        "  buco_nero(x=\"ex\", y=\"ey\", danno=4, durata=3, raggio=3, forza=12)\n"
+        "  ferma_tempo(durata=2)   |   muro(x=\"0\", y=\"0\", larghezza=4, altezza=0.8, durata=3)\n"
+        "  gravita(x=\"0\", y=\"10\", durata=2.5)   |   teletrasporto(bersaglio=\"behind\")\n"
+        "  esplosione(danno=15, raggio=3)   |   cloni(quantita=2, danno=28)   |   ruba_abilita()";
+    ui.Wrap(doc, r.x + 24, r.y + 56, r.width - 48, 13.5f, Pal::Text, true);
+    if (ui.Button({ r.x + r.width - 184, r.y + r.height - 58, 160, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) syntaxOpen = false;
 }
