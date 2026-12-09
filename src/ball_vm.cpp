@@ -440,7 +440,7 @@ std::string RuleSummary(const ScriptRule& r) {
         case VmTrig::ON_HIT: t="Al colpo"; break;
         case VmTrig::ON_HURT: t="Se colpita"; break;
         case VmTrig::ON_KILL: t="Se uccide"; break;
-        case VmTrig::WHEN: t="Quando "+r.cond; break;
+        case VmTrig::WHEN: t="Quando "+r.cond; break; default: t="Regola"; break;
     }
     t += "  >  "; t += VmActName(r.act);
     if (r.once) t += "  (1 volta)";

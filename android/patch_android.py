@@ -43,7 +43,7 @@ if not loaders:
     sys.exit(1)
 loader = loaders[0]
 src = open(loader).read()
-pkg_m = re.search(r"^package\s+([\w.]+)\s*;", src, re.M)
+pkg_m = re.search(r"\bpackage\s+([\w.]+)\s*;", src)
 pkg = pkg_m.group(1) if pkg_m else ""
 service_name = (pkg + "." if pkg else ".") + "AiKeepAliveService"
 
@@ -79,7 +79,8 @@ if "callHttp" not in txt:
     idx = txt.rfind("}")
     txt = txt[:idx] + methods + extra + "\n}\n"
 open(loader, "w").write(txt)
-open(os.path.join(os.path.dirname(loader), "AiKeepAliveService.java"), "w").write(service_tpl.replace("__PACKAGE__", pkg) if pkg else service_tpl.replace("package __PACKAGE__;\n", ""))
+svc_txt = re.sub(r"^package\s+[^;]+;\s*\n?", (f"package {pkg};\n" if pkg else ""), service_tpl, count=1, flags=re.M)
+open(os.path.join(os.path.dirname(loader), "AiKeepAliveService.java"), "w").write(svc_txt)
 
 dst = os.path.join(root, "app/src/main/java/com/pallavspalla/game")
 os.makedirs(dst, exist_ok=True)
