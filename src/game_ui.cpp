@@ -1,5 +1,6 @@
 // Flusso di gioco, salvataggi, studio AI e tutte le schermate (UI immediate-mode: layout e click in un solo punto).
 #include "game.hpp"
+#include "local_llm.hpp"
 #include "render.hpp"
 #include <algorithm>
 #include <cmath>
@@ -152,6 +153,7 @@ void PallaGame::WriteEdits() const {
 //  Init / sprite
 // ============================================================================
 void PallaGame::Init(const std::string& dataDir) {
+    LocalLlmSetDataDir(dataDir);
     saveFile = dataDir + "palla_vs_palla_save.txt"; customFile = dataDir + "palla_vs_palla_custom.txt"; keyFile = dataDir + "palla_gemini_key.txt"; editsFile = dataDir + "palla_vs_palla_edits.txt"; settingsFile = dataDir + "palla_vs_palla_settings.txt";
     audio = Audio_Init(); ui.Init(); GfxInit();
     previewTex = LoadRenderTexture(640, 480); SetTextureFilter(previewTex.texture, TEXTURE_FILTER_BILINEAR);
@@ -170,7 +172,7 @@ void PallaGame::Init(const std::string& dataDir) {
     for (const auto& b : db) BuildSprite(&b);
 }
 void PallaGame::Shutdown() {
-    StopRate(); AiCancel(); if (aiThread.joinable()) aiThread.join();
+    StopRate(); AiCancel(); if (aiThread.joinable()) aiThread.join(); LocalLlmShutdown();
     for (auto& kv : sprites) UnloadRenderTexture(kv.second);
     sprites.clear(); if (previewTex.id > 0) UnloadRenderTexture(previewTex);
     ui.Unload(); Audio_Unload(&audio);
@@ -339,9 +341,9 @@ void PallaGame::SendAiChatMessage() {
     if (msg.empty()) return;
     if (aiBusy.load()) { SetToast(AiBusyHere() ? "AI al lavoro: attendi o premi STOP" : "Un attimo, chiudo la richiesta precedente..."); return; }
     if (aiMode == 3) {
-        ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true;
-        AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt);
-        HandleAiResult(loc, AiJob::CHAT);
+        ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true; aiRetried = false;
+        if (LocalLlmHasModelFile()) StartAiJob(AiJob::CHAT);
+        else { AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt); HandleAiResult(loc, AiJob::CHAT); }
         return;
     }
     if (geminiApiKey.empty()) { keyModal = true; modalKey.clear(); modalError.clear(); return; }
@@ -810,7 +812,18 @@ void PallaGame::ScreenAiChat() {
     DrawRectangle(0, 0, (int)std::ceil(W), 58, { 8, 12, 24, 235 }); DrawRectangle(0, 57, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
     if (ui.Button({ 14, 9, 118, 40 }, "Indietro", Pal::PanelHi, Pal::Text, 16)) { if (aiEditMode) state = GameState::EDIT; else Go(GameState::COLLECTION); return; }
     ui.Text("AI STUDIO", 148, 9, 26, Pal::Text, true);
-    ui.Text(aiMode == 3 ? "AI Locale Offline (0 ms, senza internet)" : (AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str()), 150, 36, 12.5f, aiMode == 3 ? Pal::Green : Pal::Muted);
+    ui.Text(aiMode == 3 ? (LocalLlmHasModelFile() ? "LLM Locale GGUF (Qwen2.5-0.5B offline)" : "AI Locale veloce (o scarica Qwen2.5-0.5B)") : (AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str()), 150, 36, 12.5f, aiMode == 3 ? Pal::Green : Pal::Muted);
+#ifdef _WIN32
+    if (aiMode == 3 && !LocalLlmHasModelFile()) {
+        if (LocalLlmDownloading()) {
+            long long dg = 0, dt = 1; LocalLlmDownloadProgress(dg, dt);
+            char dlb[48]; std::snprintf(dlb, sizeof(dlb), "Scarico Qwen2.5... %lld/%lld MB", dg / 1048576, dt / 1048576);
+            ui.Pill({ W - 790.0f, 14, 185, 30 }, dlb, Pal::PanelHi, Pal::Cyan, 12.0f);
+        } else if (ui.Chip({ W - 790.0f, 14, 185, 30 }, "Scarica Qwen2.5 (398MB)", Pal::Green, false, 12.0f)) {
+            LocalLlmStartDownload();
+        }
+    }
+#endif
     bool hasKey = !geminiApiKey.empty();
     if (ui.Button({ W - 354.0f, 9, 196, 40 }, hasKey ? "API Key: OK (cambia)" : "IMPOSTA API KEY", hasKey ? Color{ 28, 92, 62, 255 } : Pal::Orange, hasKey ? Pal::Text : Color{ 40, 20, 4, 255 }, 15)) { keyModal = true; modalKey = geminiApiKey; modalError.clear(); modalOffer = false; }
     if (ui.Button({ W - 150.0f, 9, 136, 40 }, "Ottieni key", Pal::Blue, WHITE, 15)) OpenURL("https://aistudio.google.com/apikey");

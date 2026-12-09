@@ -1,4 +1,5 @@
 #include "ai_client.hpp"
+#include "local_llm.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -210,8 +211,8 @@ static HttpResp HttpCallPlat(const char* method, const std::string& path, const 
 static HttpResp HttpCallPlat(const char*, const std::string&, const std::string&, const std::string&) { HttpResp r; r.err = "piattaforma non supportata"; return r; }
 #endif
 
-std::string AiStreamPartial() { return ""; }
-void AiCancel() { g_cancel.store(true); }
+std::string AiStreamPartial() { return (g_mode.load() == 3) ? LocalLlmStreamPartial() : ""; }
+void AiCancel() { g_cancel.store(true); LocalLlmCancel(); }
 void AiBeginRequest() { g_cancel.store(false); }
 void AiForgetModel();
 void AiSetMode(int m) { m = m < 0 ? 0 : (m > 3 ? 3 : m); int prev = g_mode.exchange(m); if (prev != m && m < 3) AiForgetModel(); }
@@ -523,7 +524,10 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
 }
 
 AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn>& history, const std::string& curScript) {
-    if (g_mode.load() == 3) return LocalAiGenerate(history, curScript);
+    if (g_mode.load() == 3) {
+        if (LocalLlmHasModelFile()) return LocalLlmGenerate(history, curScript);
+        return LocalAiGenerate(history, curScript);
+    }
     AiResult R; std::string key = SanitizeApiKey(apiKeyRaw);
     if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure passa a Modo: Locale in alto per creare gratis offline!)."; return R; }
 
