@@ -337,7 +337,7 @@ ParsedBallScript ParseAIScript(const std::string& raw) {
         if (key=="CHAT"||key=="DESCRIZIONE"||key=="DESC") res.chatMsg=StripQuotes(val);
         else if (key=="NAME"||key=="NOME") { res.name=StripQuotes(val); if (res.name.size()>22) { size_t k=22; while (k>0 && ((unsigned char)res.name[k]&0xC0)==0x80) k--; res.name.resize(k); } }
         else if (key=="RARITY"||key=="RARITA") res.rarity=ParseRarityName(StripQuotes(val));
-        else if (key=="HP"||key=="VITA") res.hp=std::max(100,std::min(500,std::atoi(val.c_str())));
+        else if (key=="HP"||key=="VITA") res.hp=100;
         else if (key=="DMG"||key=="DANNO") res.dmg=std::max(0,std::min(200,std::atoi(val.c_str())));
         else if (key=="SPEED"||key=="VELOCITA") res.speed=std::max(0.3f,std::min(3.0f,std::strtof(val.c_str(),nullptr)));
         else if (key=="REGEN"||key=="RIGENERAZIONE") res.regen=std::max(0.0f,std::min(100.0f,std::strtof(val.c_str(),nullptr)));

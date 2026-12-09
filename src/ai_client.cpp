@@ -291,7 +291,7 @@ Rispondi SOLO con queste righe pure (niente markdown, niente ```):
 CHAT: <1 frase in italiano>
 NAME: <nome max 22 char>
 RARITY: <RARO|SUPER RARO|EPICO|MITICO|LEGGENDARIO|ULTRA>
-HP: <100..500>
+HP: 100
 DMG: <0..200>
 SPEED: <0.3..3.0>
 SIZE: <0.6..2.0>
@@ -410,7 +410,7 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
 
     bool modify = !curScript.empty() && hasAny({ "aggiung", "piu ", "meno ", "cambia", "modifica", "rendi", "aumenta", "togli", "invece" });
     std::string name = "Palla Cosmica", rar = "EPICO", style = "none", col = "56,189,248";
-    int hp = 135, dmg = 8, shield = 0, reflect = 0; float spd = 1.0f, sz = 1.15f, regen = 0, lifesteal = 0;
+    int hp = 100, dmg = 8, shield = 0, reflect = 0; float spd = 1.0f, sz = 1.15f, regen = 0, lifesteal = 0;
     std::vector<std::string> rules;
 
     if (modify) {
@@ -418,7 +418,7 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
         while (std::getline(is, ln)) {
             if (ln.rfind("NAME:", 0) == 0) name = ln.substr(6);
             else if (ln.rfind("RARITY:", 0) == 0) rar = ln.substr(8);
-            else if (ln.rfind("HP:", 0) == 0) hp = std::max(100, std::atoi(ln.c_str() + 3));
+            else if (ln.rfind("HP:", 0) == 0) hp = 100;
             else if (ln.rfind("DMG:", 0) == 0) dmg = std::atoi(ln.c_str() + 4);
             else if (ln.rfind("SPEED:", 0) == 0) spd = std::strtof(ln.c_str() + 6, nullptr);
             else if (ln.rfind("SIZE:", 0) == 0) sz = std::strtof(ln.c_str() + 5, nullptr);
@@ -446,16 +446,16 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
     else if (hasAny({ "verde" })) col = "34,197,94"; else if (hasAny({ "viola" })) col = "168,85,247";
     else if (hasAny({ "giall", "oro" })) col = "245,180,25"; else if (hasAny({ "rosa", "fucsia" })) col = "236,72,153";
 
-    if (hasAny({ "ultra", "op", "divin", "immort" })) { rar = "ULTRA"; hp = 165; }
+    if (hasAny({ "ultra", "op", "divin", "immort" })) { rar = "ULTRA"; }
     else if (hasAny({ "leggend" })) rar = "LEGGENDARIO";
     else if (hasAny({ "mitic" })) rar = "MITICO";
     else if (hasAny({ "raro" })) rar = "RARO";
 
     if (hasAny({ "piu veloce", "veloce", "rapida", "turbo" })) spd = std::min(2.6f, spd + 0.35f);
     if (hasAny({ "lenta" })) spd = std::max(0.55f, spd - 0.25f);
-    if (hasAny({ "grossa", "gigante", "grande", "enorme" })) { sz = std::min(1.8f, sz + 0.35f); hp = std::min(500, hp + 40); }
+    if (hasAny({ "grossa", "gigante", "grande", "enorme" })) { sz = std::min(1.8f, sz + 0.35f); }
     if (hasAny({ "piccola", "minuscol" })) sz = std::max(0.65f, sz - 0.3f);
-    if (hasAny({ "tanta vita", "tank", "resistente", "piu vita" })) hp = std::min(500, hp + 80);
+    if (hasAny({ "tanta vita", "tank", "resistente", "piu vita" })) shield = std::max(shield, 40);
     if (hasAny({ "scudo", "barriera" })) shield = std::max(shield, ExtractNearNum(l, "scudo", 60));
     if (hasAny({ "rigenera", "regen" })) regen = std::max(regen, (float)ExtractNearNum(l, "rigener", 4));
     if (hasAny({ "riflett", "spine" })) reflect = std::max(reflect, 4);

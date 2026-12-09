@@ -24,8 +24,8 @@ int main(int argc,char** argv){
     if(it==iters) break;
     float damp=1.0f/(1.0f+it*0.08f);
     for(int i=0;i<n;i++){ if(avg.size()<(size_t)n) avg.assign(n,0.5f); avg[i]=(it==0)?wr[i]:0.5f*avg[i]+0.5f*wr[i]; float e=target[(int)db[i].rarity]-avg[i]; float sc=std::exp(1.3f*e*damp); BallDef& b=db[i];
-      float hp=b.hp*std::pow(sc,0.30f), dm=b.dmg*std::pow(sc,0.45f), pw=b.power*std::pow(sc,0.80f);
-      b.hp=(int)std::lround(std::max(100.0f,std::min(500.0f,hp))); b.dmg=(int)std::lround(std::max(2.0f,std::min(40.0f,dm))); b.power=std::max(0.2f,std::min(4.0f,pw)); }
+      float dm=b.dmg*std::pow(sc,0.45f), pw=b.power*std::pow(sc,0.85f);
+      b.hp=100; b.dmg=(int)std::lround(std::max(4.0f,std::min(16.0f,dm))); b.power=std::max(0.55f,std::min(2.0f,pw)); }
   }
   FILE* f=fopen("/tmp/balance_out.txt","w"); for(int i=0;i<n;i++) fprintf(f,"%s %d %d %.2f %.3f %d\n",db[i].id.c_str(),db[i].hp,db[i].dmg,db[i].power,avg.empty()?wr[i]:avg[i],(int)db[i].rarity); fclose(f);
   std::printf("FATTO\n");

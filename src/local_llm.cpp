@@ -153,7 +153,7 @@ Rispondi SOLO nel formato esatto con righe pure, niente markdown:
 CHAT: <breve descrizione in italiano>
 NAME: <nome max 20 char>
 RARITY: <RARO|SUPER RARO|EPICO|MITICO|LEGGENDARIO|ULTRA>
-HP: <100..400>
+HP: 100
 DMG: <0..30>
 SPEED: <0.5..2.5>
 SIZE: <0.7..1.8>

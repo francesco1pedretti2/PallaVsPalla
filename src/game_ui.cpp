@@ -108,7 +108,7 @@ static bool ReadBallBlock(std::istream& f, BallDef& b) {
     std::string ab; if (iss >> ab && ab != "-") b.abilityId = ab;   // vecchi file: nessuna abilita'
     { float rg = 0, ls = 0, pw = 1.0f; int sh = 0, rf = 0; if (iss >> rg >> sh >> rf >> ls) { b.regen = rg; b.shield = sh; b.reflect = rf; b.lifesteal = ls; if (iss >> pw) b.power = std::max(0.2f, std::min(4.0f, pw)); } }
     if (b.id.empty()) return false;
-    b.hp = std::max(100, std::min(500, b.hp)); b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
+    b.hp = 100; b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
     std::getline(f, b.name); std::getline(f, b.customPrompt); for (char& c : b.customPrompt) if (c == '\x01') c = '\n';
     std::string block; for (int k = 0; k < rc; k++) { std::string rl; if (!std::getline(f, rl)) break; block += rl + "\n"; }
     b.scriptRules = DeserializeScriptRules(block);
@@ -300,7 +300,7 @@ void PallaGame::FinishMatch(bool won) {
 void PallaGame::OpenAiChatStudio() {
     if (!aiEditMode && (AiBusyHere() || aiUnseen)) { aiUnseen = false; state = GameState::AI_CHAT; SND(SFX_CLICK); return; }
     draftCustom = BallDef{}; draftCustom.name = "Nuova Palla"; draftCustom.rarity = Rarity::Epico; draftCustom.color = { 34, 211, 238, 255 };
-    draftCustom.hp = 120; draftCustom.dmg = 8; draftCustom.speedMult = 1.0f; draftCustom.baseRadius = 1.15f; draftCustom.visualStyle = "none"; draftCustom.isCustom = true;
+    draftCustom.hp = 100; draftCustom.dmg = 8; draftCustom.speedMult = 1.0f; draftCustom.baseRadius = 1.15f; draftCustom.visualStyle = "none"; draftCustom.isCustom = true;
     chatHistory.clear();
     ChatTurn g; g.isUser = false; g.text = "Ciao! Descrivimi la palla che vuoi: buchi neri, stop del tempo, laser rimbalzanti, ruba-abilità... Usa Gemini oppure passa a 'Modo: Locale' per generare offline in 0 ms!";
     chatHistory.push_back(g); chatInput.clear(); chatStick = true; nativeTarget = 0; aiEditMode = false; aiJobId++; aiRetried = false; liveActive = false; if (aiBusy.load()) AiCancel(); Warmup();
@@ -682,7 +682,7 @@ void PallaGame::Hud() {
 
 void PallaGame::StatBars(const BallDef* d, Rectangle r) {
     struct Row { const char* n; float v, mx; Color c; char t[16]; } rows[3] = {
-        { "HP", (float)d->hp, 400.0f, Pal::Red, "" }, { "DANNO", (float)d->dmg, 40.0f, Pal::Orange, "" }, { "VELOCITÀ", d->speedMult, 2.0f, Pal::Cyan, "" } };
+        { "HP", (float)d->hp, 100.0f, Pal::Red, "" }, { "DANNO", (float)d->dmg, 40.0f, Pal::Orange, "" }, { "VELOCITÀ", d->speedMult, 2.0f, Pal::Cyan, "" } };
     std::snprintf(rows[0].t, 16, "%d", d->hp); std::snprintf(rows[1].t, 16, "%d", d->dmg); std::snprintf(rows[2].t, 16, "%.2f", d->speedMult);
     for (int i = 0; i < 3; i++) {
         float y = r.y + i * (r.height / 3.0f);
@@ -1167,7 +1167,7 @@ static float ClampF(float v, float a, float b) { return v < a ? a : (v > b ? b :
 
 static void ApplyDraftTo(BallDef& dst, const BallDef& src) {
     if (!src.name.empty()) dst.name = src.name;
-    dst.rarity = src.rarity; dst.color = src.color; dst.hp = ClampI(src.hp, 100, 500); dst.dmg = ClampI(src.dmg, 0, 200);
+    dst.rarity = src.rarity; dst.color = src.color; dst.hp = 100; dst.dmg = ClampI(src.dmg, 0, 200);
     dst.speedMult = ClampF(src.speedMult, 0.3f, 3.0f); dst.baseRadius = ClampF(src.baseRadius, 0.6f, 2.0f);
     dst.power = ClampF(src.power, 0.2f, 4.0f); dst.regen = ClampF(src.regen, 0.0f, 100.0f); dst.shield = ClampI(src.shield, 0, 2000); dst.reflect = ClampI(src.reflect, 0, 200); dst.lifesteal = ClampF(src.lifesteal, 0.0f, 100.0f);
     dst.visualStyle = src.visualStyle.empty() ? "none" : src.visualStyle; dst.desc = src.desc; dst.scriptRules = src.scriptRules;
@@ -1183,7 +1183,7 @@ void PallaGame::OpenEditor(BallDef* b) {
 void PallaGame::OpenEditorForNew() {
     editTarget = nullptr; editBuiltin = false;
     editDraft = BallDef{}; editDraft.name = "Nuova Palla"; editDraft.rarity = Rarity::Epico;
-    editDraft.color = { 56, 189, 248, 255 }; editDraft.hp = 130; editDraft.dmg = 8;
+    editDraft.color = { 56, 189, 248, 255 }; editDraft.hp = 100; editDraft.dmg = 8;
     editDraft.speedMult = 1.0f; editDraft.baseRadius = 1.15f; editDraft.visualStyle = "none";
     editDraft.isCustom = true; editDraft.desc = "Palla creata senza AI nell'editor.";
     editFocus = 0; aiEditMode = false; editScroll = 0; editTab = 0; editRated = false;
@@ -1296,7 +1296,7 @@ void PallaGame::ScreenEdit() {
             out = nv; return changed;
         };
         float v;
-        if (stat(1, "VITA (HP)", (float)editDraft.hp, 100, 500, 100, 500, 1, "%.0f", Pal::Red, { rx, top, colW, rowH }, true, v)) editDraft.hp = (int)v;
+        { Rectangle hr = { rx, top, colW, rowH }; ui.Text("VITA (HP - FISSO)", hr.x + 2, hr.y, 12, Pal::Muted, true); ui.TextR("100", hr.x + hr.width - 2, hr.y - 2, 16, Pal::Text, true); ui.Bar({ hr.x, hr.y + 28, hr.width, 10 }, 1.0f, Pal::Red, { 36, 44, 70, 255 }); editDraft.hp = 100; }
         if (stat(2, "DANNO A CONTATTO", (float)editDraft.dmg, 0, 200, 0, 80, 1, "%.0f", Pal::Orange, { rx + colW + 20, top, colW, rowH }, true, v)) editDraft.dmg = (int)v;
         if (stat(3, "VELOCITÀ", editDraft.speedMult, 0.3f, 3.0f, 0.3f, 3.0f, 0.05f, "%.2f", Pal::Cyan, { rx, top + rowH, colW, rowH }, false, v)) editDraft.speedMult = v;
         if (stat(4, "TAGLIA", editDraft.baseRadius, 0.6f, 2.0f, 0.6f, 2.0f, 0.05f, "%.2f", Pal::Green, { rx + colW + 20, top + rowH, colW, rowH }, false, v)) editDraft.baseRadius = v;
@@ -1304,7 +1304,7 @@ void PallaGame::ScreenEdit() {
         if (stat(6, "SCUDO INIZIALE", (float)editDraft.shield, 0, 2000, 0, 500, 5, "%.0f", { 56, 189, 248, 255 }, { rx + colW + 20, top + rowH * 2, colW, rowH }, true, v)) editDraft.shield = (int)v;
         if (stat(7, "RIFLESSO DEL DANNO", (float)editDraft.reflect, 0, 200, 0, 60, 1, "%.0f", { 250, 204, 21, 255 }, { rx, top + rowH * 3, colW, rowH }, true, v)) editDraft.reflect = (int)v;
         if (stat(8, "FURTO DI VITA (%)", editDraft.lifesteal, 0, 100, 0, 100, 5, "%.0f", { 244, 114, 182, 255 }, { rx + colW + 20, top + rowH * 3, colW, rowH }, true, v)) editDraft.lifesteal = v;
-        ui.Wrap("Vita da 100 a 500. Con - e + imposti il valore esatto (tieni premuto per scorrere veloce). Le palle con abilità speciali o che sparano non fanno danno al tocco: il loro danno arriva dalle abilità.", rx, top + rowH * 4 + 8, rw, 13, Pal::Dim);
+        ui.Wrap("Vita fissa a 100 HP per tutte le palle. Con - e + imposti il valore esatto (tieni premuto per scorrere veloce). Le palle con abilità speciali o che sparano non fanno danno al tocco: il loro danno arriva dalle abilità.", rx, top + rowH * 4 + 8, rw, 13, Pal::Dim);
         { float ey = top + rowH * 4 + 62; bool running = rateRunning.load() && rateKind.load() == 2;
           if (running) {
               ui.Bar({ rx, ey + 12, rw - 130, 14 }, (float)rateDone.load() / (float)std::max(1, rateTotal.load()), Pal::Cyan, { 36, 44, 70, 255 });
