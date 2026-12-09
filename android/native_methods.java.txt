@@ -320,3 +320,167 @@
             return START_NOT_STICKY;
         }
     }
+    // ===== Bluetooth PvP (RFCOMM / SPP) =====
+    private static final java.util.UUID BT_UUID = java.util.UUID.fromString("8ce255c0-200a-11e0-ac64-0800200c9a66");
+    private volatile android.bluetooth.BluetoothServerSocket btServer = null;
+    private volatile android.bluetooth.BluetoothSocket btSocket = null;
+    private volatile String btState = "IDLE";
+    private final java.util.concurrent.ConcurrentLinkedQueue<String> btInQueue = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+    private final java.util.concurrent.LinkedBlockingQueue<String> btOutQueue = new java.util.concurrent.LinkedBlockingQueue<String>(256);
+
+    private android.bluetooth.BluetoothAdapter getBtAdapter() {
+        try {
+            android.bluetooth.BluetoothManager bm = (android.bluetooth.BluetoothManager) getSystemService(android.content.Context.BLUETOOTH_SERVICE);
+            return bm != null ? bm.getAdapter() : android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+        } catch (Exception e) { return null; }
+    }
+
+    public boolean btHasPerm() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            return checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    public void btInit() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 31 && !btHasPerm()) {
+                        requestPermissions(new String[] {
+                            "android.permission.BLUETOOTH_CONNECT",
+                            "android.permission.BLUETOOTH_SCAN",
+                            "android.permission.BLUETOOTH_ADVERTISE"
+                        }, 4720);
+                    }
+                } catch (Exception e) { }
+            }
+        });
+    }
+
+    public void btDiscoverable() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.content.Intent i = new android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+                    i.putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+                    startActivity(i);
+                } catch (Exception e) { }
+            }
+        });
+    }
+
+    public String btGetPaired() {
+        try {
+            if (!btHasPerm()) return "";
+            android.bluetooth.BluetoothAdapter ad = getBtAdapter();
+            if (ad == null || !ad.isEnabled()) return "";
+            StringBuilder sb = new StringBuilder();
+            for (android.bluetooth.BluetoothDevice d : ad.getBondedDevices()) {
+                String n = d.getName(); if (n == null || n.isEmpty()) n = "Dispositivo";
+                n = n.replace("|", " ").replace("\n", " ");
+                sb.append(n).append("|").append(d.getAddress()).append("\n");
+            }
+            return asciiEscape(sb.toString());
+        } catch (Exception e) { return ""; }
+    }
+
+    private void btStartIo(final android.bluetooth.BluetoothSocket sock, final String peerName) {
+        btSocket = sock;
+        btInQueue.clear();
+        btOutQueue.clear();
+        btState = "CONNECTED:" + peerName;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(), "UTF-8"));
+                    String line;
+                    while ((line = br.readLine()) != null) btInQueue.offer(line);
+                } catch (Exception e) { }
+                btDisconnect();
+            }
+        }).start();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.io.OutputStream os = sock.getOutputStream();
+                    while (btSocket == sock && sock.isConnected()) {
+                        String msg = btOutQueue.poll(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        if (msg != null) {
+                            os.write((msg + "\n").getBytes("UTF-8"));
+                            os.flush();
+                        }
+                    }
+                } catch (Exception e) { btDisconnect(); }
+            }
+        }).start();
+    }
+
+    public void btHost() {
+        btDisconnect();
+        if (!btHasPerm()) { btInit(); btState = "ERROR:Concedi i permessi Bluetooth"; return; }
+        final android.bluetooth.BluetoothAdapter ad = getBtAdapter();
+        if (ad == null || !ad.isEnabled()) { btState = "ERROR:Accendi il Bluetooth"; return; }
+        btState = "LISTENING";
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    btServer = ad.listenUsingRfcommWithServiceRecord("PallaVsPalla", BT_UUID);
+                    android.bluetooth.BluetoothSocket s = btServer.accept();
+                    try { btServer.close(); } catch (Exception e2) { }
+                    btServer = null;
+                    if (s != null) {
+                        String pn = "Giocatore 2";
+                        try { if (s.getRemoteDevice() != null && s.getRemoteDevice().getName() != null) pn = s.getRemoteDevice().getName(); } catch (Exception e3) { }
+                        btStartIo(s, pn);
+                    }
+                } catch (Exception e) {
+                    if ("LISTENING".equals(btState)) btState = "ERROR:" + e.getMessage();
+                }
+            }
+        }).start();
+    }
+
+    public void btConnect(final String mac) {
+        btDisconnect();
+        if (!btHasPerm()) { btInit(); btState = "ERROR:Concedi i permessi Bluetooth"; return; }
+        final android.bluetooth.BluetoothAdapter ad = getBtAdapter();
+        if (ad == null || !ad.isEnabled()) { btState = "ERROR:Accendi il Bluetooth"; return; }
+        btState = "CONNECTING";
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    try { ad.cancelDiscovery(); } catch (Exception e0) { }
+                    android.bluetooth.BluetoothDevice dev = ad.getRemoteDevice(mac);
+                    android.bluetooth.BluetoothSocket s = dev.createRfcommSocketToServiceRecord(BT_UUID);
+                    s.connect();
+                    String pn = "Host";
+                    try { if (dev.getName() != null) pn = dev.getName(); } catch (Exception e1) { }
+                    btStartIo(s, pn);
+                } catch (Exception e) {
+                    btState = "ERROR:Connessione fallita (" + e.getMessage() + ")";
+                }
+            }
+        }).start();
+    }
+
+    public void btSend(String msg) {
+        if (btSocket != null && msg != null) {
+            if (btOutQueue.size() > 64) btOutQueue.poll();
+            btOutQueue.offer(msg);
+        }
+    }
+
+    public String btPoll() {
+        String s = btInQueue.poll();
+        return s != null ? asciiEscape(s) : null;
+    }
+
+    public String btStatus() { return asciiEscape(btState); }
+
+    public void btDisconnect() {
+        try { if (btServer != null) btServer.close(); } catch (Exception e) { }
+        try { if (btSocket != null) btSocket.close(); } catch (Exception e) { }
+        btServer = null; btSocket = null;
+        if (btState != null && !btState.startsWith("ERROR:")) btState = "IDLE";
+    }

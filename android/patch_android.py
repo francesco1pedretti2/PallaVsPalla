@@ -117,9 +117,11 @@ service_name = (pkg + "." if pkg else ".") + "NativeLoader$AiKeepAliveService"
 
 p = os.path.join(root, "app/src/main/AndroidManifest.xml")
 m = open(p).read()
-for perm in ("INTERNET", "VIBRATE", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC"):
+for perm in ("INTERNET", "VIBRATE", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE"):
     if "android.permission." + perm not in m:
         m = m.replace("<application", '    <uses-permission android:name="android.permission.' + perm + '" />\n    <application', 1)
+if "BLUETOOTH_SCAN" not in m:
+    m = m.replace("<application", '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />\n    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />\n    <application', 1)
 if "enableOnBackInvokedCallback" not in m:
     m = m.replace("<application", '<application android:enableOnBackInvokedCallback="false" android:isGame="true" android:appCategory="game"', 1)
 if "AiKeepAliveService" not in m:

@@ -40,6 +40,17 @@ std::string NativeNetDiagnose();
 void NativeVibrate(int ms);
 void NativeSetRefreshRate(float fps);
 
+bool NativeBtAvailable();
+void NativeBtInit();
+void NativeBtDiscoverable();
+std::string NativeBtPaired();
+void NativeBtHost();
+void NativeBtConnect(const std::string& mac);
+void NativeBtSend(const std::string& msg);
+bool NativeBtPoll(std::string& outLine);
+std::string NativeBtStatus();
+void NativeBtDisconnect();
+
 void OpenNativeInputDialog(const std::string& title, const std::string& initialText);
 bool PollNativeInputDialog(std::string& outText);
 #endif

@@ -17,7 +17,7 @@
 
 constexpr int VIRT_H = 600;
 enum class GameState { LOBBY, COLLECTION, AI_CHAT, RPS, DRAFT, ALL_PICK, AIM, ARENA, ROUND_END, UPGRADE, RESULT, EDIT, TIER, SETTINGS };
-enum class GameMode { MODE_1V1=0, MODE_2V2, MODE_FUSION, MODE_RANKED, MODE_TOURNAMENT, MODE_RPS, MODE_SURVIVAL, MODE_BOSS };
+enum class GameMode { MODE_1V1=0, MODE_2V2, MODE_FUSION, MODE_RANKED, MODE_TOURNAMENT, MODE_RPS, MODE_SURVIVAL, MODE_BOSS, MODE_BRAWL };
 
 struct BallDef {
     std::string id, name; Rarity rarity=Rarity::Raro; Color color=WHITE; int hp=100, dmg=8;
@@ -33,7 +33,7 @@ struct BallDef {
 };
 struct Fighter {
     const BallDef* def=nullptr; const BallDef* fusedDef=nullptr; const BallDef* stolenDef=nullptr;
-    int team=0; bool isMinion=false; Vector2 drift{0,0}; float boostMul=1.0f; bool boostOn=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
+    int team=0; bool isMinion=false, brawler=false; Vector2 brawlMove{0,0}; float brawlAttackCd=0, wallBounceCd=0; Vector2 drift{0,0}; float boostMul=1.0f; bool boostOn=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
     int hp=100, maxHp=100, bonusDmg=0, shield=0; float speedMult=1.0f;
     float stun=0, slow=0, poison=0, poisonDps=4.0f, regen=0, timerA=0, timerB=0, timerAux=0, angle=0, look=0;
     int blades=0, fibA=3, fibB=5, chargeStack=1, verityLvl=1, reforgeLvl=0, customReflect=0;
@@ -74,6 +74,7 @@ public:
     void Update(float dt, const GameAudio* audio, bool soundOn);
     std::vector<Vector2> ComputeBounceRay(Vector2 start, float angle, int bounces) const;
     void UpdateFx(float dt);
+    void BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire, const GameAudio* audio, bool soundOn);
 private:
     Fighter MakeFighter(const BallDef* def, const BallDef* fused, int team, float x, float y, float ang, bool minion);
     int NearestEnemy(int idx) const;
@@ -133,7 +134,19 @@ private:
     int mutator=0, roundMut=0, aimPlayer=1, survWave=1, survCarry=0; bool twoPlayer=false, pickingP2=false; float aimAngle2=3.14159f; const BallDef* p2Ball=nullptr; BallDef bossDef;
     void ApplyMutator(ArenaMatch& m, int mut); void SetupMatchExtras(ArenaMatch& m, bool launching); void StartSurvivalWave(); void MakeWaveEnemies(); void SurvHud(); void StartTwoPlayer();
 
-    struct Options { float volume=1.0f; int fps=60; bool vibration=true, killcam=false; int theme=0; } opt;
+    struct Options { float volume=1.0f; int fps=60; bool vibration=true, killcam=false; int theme=0; bool musicOn=true, freePick=false; } opt;
+    struct BallStats { int wins=0, losses=0; };
+    std::unordered_map<std::string, BallStats> ballStats; std::string statsFile;
+    void LoadStats(); void WriteStats() const; void RecordRoundStat(int winnerTeam);
+
+    std::string collSearch; bool collMineOnly=false; int collFocus=0; float draftWaitTimer=0;
+    Vector2 joyCenter{0,0}; bool joyActive=false; float brawlAimAng=0;
+
+    // Bluetooth PvP
+    bool btOpen=false, btActive=false, btIsHost=false, btClientReady=false, btHostReady=false;
+    std::string btPeerName, btClientBallId; float btClientAim=3.14159f, btSyncT=0;
+    std::vector<std::pair<std::string,std::string>> btPaired;
+    void BtModal(); void BtHandleNet(float dt); void BtSendState(); void BtSendInput(Vector2 mv, float aim, bool fire);
     std::string settingsFile; float killCam=0; bool killCamPlayed=false; Vector2 killPos{0,0};
     void LoadSettings(); void WriteSettings() const; void ApplySettings(); void ScreenSettings();
 

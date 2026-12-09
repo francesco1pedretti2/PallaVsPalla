@@ -350,6 +350,27 @@ static void DrawSolids(const ArenaMatch& m, float t) {
             case HazardType::CACTUS: case HazardType::SPIKE: LConeY({ h.pos.x, 0, h.pos.y }, 0.38f, 0.95f, h.type == HazardType::CACTUS ? Color{ 120, 200, 70, 255 } : Color{ 160, 172, 190, 255 }); break;
             case HazardType::POISON_SPIKE: LConeY({ h.pos.x, 0, h.pos.y }, 0.38f, 0.95f, { 190, 110, 255, 255 }); break;
             case HazardType::SLIME_BLOB: LSphere({ h.pos.x, 0.32f, h.pos.y }, { h.r, h.r * 0.7f, h.r }, { 52, 211, 153, 215 }, 1.0f, 0.9f, { 200, 255, 230, 255 }); break;
+            case HazardType::TURRET: {
+                float a = t * 2.6f;
+                LCylY({ h.pos.x, 0.0f, h.pos.y }, 0.56f, 0.42f, { 50, 62, 86, 255 }, 0.7f, 0.3f);
+                LSphere({ h.pos.x, 0.60f, h.pos.y }, { 0.42f, 0.34f, 0.42f }, { 248, 80, 90, 255 }, 0.9f, 0.5f, { 255, 180, 180, 255 });
+                ArmX(G.cylX, { h.pos.x + cosf(a) * 0.16f, 0.62f, h.pos.y + sinf(a) * 0.16f }, a, 0.80f, 0.20f, 0.20f, { 215, 226, 245, 255 }, 0.9f, 0.4f);
+                break;
+            }
+            case HazardType::CANNON: {
+                float a = t * 1.4f;
+                LCylY({ h.pos.x, 0.0f, h.pos.y }, 0.62f, 0.38f, { 42, 48, 62, 255 }, 0.5f, 0.2f);
+                LCylY({ h.pos.x, 0.38f, h.pos.y }, 0.48f, 0.14f, { 245, 158, 11, 255 }, 0.9f, 0.4f);
+                ArmX(G.cylX, { h.pos.x + cosf(a) * 0.08f, 0.64f, h.pos.y + sinf(a) * 0.08f }, a, 0.96f, 0.38f, 0.38f, { 78, 92, 116, 255 }, 0.9f, 0.4f);
+                break;
+            }
+            case HazardType::GRAVE_STONE: {
+                float bob = 0.08f * sinf(t * 4.2f);
+                LCube({ h.pos.x, 0.12f, h.pos.y }, { 0.94f, 0.24f, 0.72f }, { 80, 88, 104, 255 }, 0, 0.3f, 0.1f);
+                LCube({ h.pos.x, 0.62f, h.pos.y }, { 0.66f, 0.86f, 0.28f }, { 128, 138, 158, 255 }, 0, 0.4f, 0.2f);
+                LSphere({ h.pos.x, 1.28f + bob, h.pos.y }, { 0.22f, 0.22f, 0.22f }, { 150, 245, 215, 235 }, 1.0f, 1.0f, WHITE);
+                break;
+            }
             case HazardType::WEB: case HazardType::DARK_WEB: case HazardType::SHACKLE: case HazardType::FROST: case HazardType::ACID:
             case HazardType::POTION_POISON: case HazardType::POTION_HEAL: case HazardType::RAIL: break;
             default: LCube({ h.pos.x, 0.45f, h.pos.y }, { 0.75f, 0.9f, 0.75f }, { 107, 114, 128, 255 }, 0, 0.5f, 0.2f); break;
@@ -449,6 +470,13 @@ void RenderArena3D(const ArenaMatch& m, const Camera3D& cam, float t, const AimI
 }
 
 void RenderArenaOverlay(const ArenaMatch& m, const Camera3D& cam, const UI& ui) {
+    for (const auto& h : m.hazards) {
+        if (h.type == HazardType::DICE || h.type == HazardType::WDC_CELL) {
+            Vector2 sp = GetWorldToScreen({ h.pos.x, 0.90f, h.pos.y }, cam);
+            char nb[12]; std::snprintf(nb, sizeof(nb), "%d", h.val);
+            ui.TextOut(nb, sp.x / ui.scale, sp.y / ui.scale, 22.0f, h.type == HazardType::WDC_CELL ? Color{ 255, 235, 110, 255 } : WHITE, 1.8f);
+        }
+    }
     for (const auto& f : m.fighters) {
         if (f.hp <= 0) continue;
         Vector2 sp = GetWorldToScreen({ f.pos.x, f.r * f.sqY, f.pos.y }, cam), sp2 = GetWorldToScreen({ f.pos.x + f.r, f.r * f.sqY, f.pos.y }, cam);

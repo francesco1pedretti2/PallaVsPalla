@@ -529,6 +529,19 @@ void ArenaMatch::RunTickAbility(int idx, const BallDef* bdef, float& timer, floa
     }
 }
 
+void ArenaMatch::BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire, const GameAudio* audio, bool soundOn) {
+    if (idx < 0 || idx >= (int)fighters.size()) return;
+    auto& f = fighters[idx]; if (f.hp <= 0 || ended) return;
+    f.brawler = true; f.brawlMove = moveDir; f.look = aimAng;
+    if (fire && f.brawlAttackCd <= 0.0f && f.stun <= 0.0f) {
+        f.brawlAttackCd = 0.52f;
+        int dmg = std::max(6, f.def->dmg + f.bonusDmg);
+        projectiles.push_back({ f.team, idx, { f.pos.x + cosf(aimAng) * (f.r + 0.3f), f.pos.y + sinf(aimAng) * (f.r + 0.3f) },
+            { cosf(aimAng) * 15.5f, sinf(aimAng) * 15.5f }, dmg, f.def->color, 0.30f, 0, 2.2f, false, false, false, false, false, {} });
+        if (!demo) Audio_Play(audio, SFX_SHOOT, soundOn);
+    }
+}
+
 void ArenaMatch::UpdateFx(float dt) {
     for (int i=(int)particles.size()-1;i>=0;i--) { particles[i].pos.x+=particles[i].vel.x*dt; particles[i].pos.y+=particles[i].vel.y*dt; particles[i].y+=particles[i].vy*dt; particles[i].vy-=14.0f*dt; if (particles[i].y<0.1f) particles[i].y=0.1f; particles[i].life-=dt; if (particles[i].life<=0) particles.erase(particles.begin()+i); }
     for (int i=(int)shockwaves.size()-1;i>=0;i--) { shockwaves[i].life-=dt; shockwaves[i].r+=(shockwaves[i].maxR-shockwaves[i].r)*std::min(1.0f,dt*11); if (shockwaves[i].life<=0) shockwaves.erase(shockwaves.begin()+i); }
@@ -570,23 +583,31 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         }
         f.hitFlash=std::max(0.0f,f.hitFlash-dt); f.sqX+=(1-f.sqX)*std::min(1.0f,dt*14); f.sqY+=(1-f.sqY)*std::min(1.0f,dt*14); f.timerAux+=fdt;
         if (f.timerAux>=1.0f) { f.timerAux=0; if (f.regen>0&&f.hp<f.maxHp) f.hp=std::min(f.maxHp,f.hp+(int)f.regen); if (f.poison>0) { f.poison-=1; Damage((int)idx,(int)f.poisonDps,-1,"-VELENO",false,false,audio,soundOn); if (f.hp<=0) continue; } }
-        int tIdx=NearestEnemy((int)idx); if (tIdx>=0) f.look=atan2f(fighters[tIdx].pos.y-f.pos.y,fighters[tIdx].pos.x-f.pos.x);
+        int tIdx=NearestEnemy((int)idx); if (!f.brawler&&tIdx>=0) f.look=atan2f(fighters[tIdx].pos.y-f.pos.y,fighters[tIdx].pos.x-f.pos.x);
+        if (f.brawlAttackCd>0) f.brawlAttackCd-=fdt; if (f.wallBounceCd>0) f.wallBounceCd-=fdt;
         if (f.stun>0) { f.stun-=fdt; continue; } if (f.slow>0) f.slow-=fdt; if (f.dashBoost>0) f.dashBoost-=fdt;
         for (const auto& gf:gravFields) if (gf.affectAll||gf.ownerTeam!=f.team) { f.drift.x+=gf.gx*fdt; f.drift.y+=gf.gy*fdt; }
         for (const auto& bh:blackHoles) if (bh.team!=f.team) { Vector2 d={bh.pos.x-f.pos.x,bh.pos.y-f.pos.y}; float dist=hypotf(d.x,d.y); if (dist>0.1f&&dist<bh.rad*1.8f) { f.drift.x+=(d.x/dist)*bh.force*fdt; f.drift.y+=(d.y/dist)*bh.force*fdt; } }
-        NormalizeVel(f); float sm=(f.slow>0)?0.55f:1.0f; f.pos.x+=(f.vel.x*sm+f.drift.x)*fdt; f.pos.y+=(f.vel.y*sm+f.drift.y)*fdt; { float dk=std::max(0.0f,1.0f-3.5f*fdt); f.drift.x*=dk; f.drift.y*=dk; }
+        if (f.brawler) {
+            float spd=BaseSpeed(f)*(f.dashBoost>0?f.boostMul:1.0f), ml=hypotf(f.brawlMove.x,f.brawlMove.y);
+            if (ml>0.05f) { float k=std::min(1.0f,ml); f.vel={(f.brawlMove.x/ml)*spd*k,(f.brawlMove.y/ml)*spd*k}; } else f.vel={0,0};
+        } else NormalizeVel(f);
+        float sm=(f.slow>0)?0.55f:1.0f; f.pos.x+=(f.vel.x*sm+f.drift.x)*fdt; f.pos.y+=(f.vel.y*sm+f.drift.y)*fdt; { float dk=std::max(0.0f,1.0f-3.5f*fdt); f.drift.x*=dk; f.drift.y*=dk; }
         f.trail.push_back(f.pos); if (f.trail.size()>8) f.trail.erase(f.trail.begin());
         bool bnc=false;
-        if (f.pos.x-f.r<bounds.x) { f.pos.x=bounds.x+f.r; f.vel.x=fabsf(f.vel.x); bnc=true; wallFlash[0]=1; }
-        else if (f.pos.x+f.r>bounds.x+bounds.width) { f.pos.x=bounds.x+bounds.width-f.r; f.vel.x=-fabsf(f.vel.x); bnc=true; wallFlash[1]=1; }
-        if (f.pos.y-f.r<bounds.y) { f.pos.y=bounds.y+f.r; f.vel.y=fabsf(f.vel.y); bnc=true; wallFlash[2]=1; }
-        else if (f.pos.y+f.r>bounds.y+bounds.height) { f.pos.y=bounds.y+bounds.height-f.r; f.vel.y=-fabsf(f.vel.y); bnc=true; wallFlash[3]=1; }
+        if (f.pos.x-f.r<bounds.x) { f.pos.x=bounds.x+f.r; if (!f.brawler) f.vel.x=fabsf(f.vel.x); bnc=true; wallFlash[0]=1; }
+        else if (f.pos.x+f.r>bounds.x+bounds.width) { f.pos.x=bounds.x+bounds.width-f.r; if (!f.brawler) f.vel.x=-fabsf(f.vel.x); bnc=true; wallFlash[1]=1; }
+        if (f.pos.y-f.r<bounds.y) { f.pos.y=bounds.y+f.r; if (!f.brawler) f.vel.y=fabsf(f.vel.y); bnc=true; wallFlash[2]=1; }
+        else if (f.pos.y+f.r>bounds.y+bounds.height) { f.pos.y=bounds.y+bounds.height-f.r; if (!f.brawler) f.vel.y=-fabsf(f.vel.y); bnc=true; wallFlash[3]=1; }
         for (const auto& tw:tempWalls) {
             float cx=std::max(tw.rect.x,std::min(f.pos.x,tw.rect.x+tw.rect.width)), cy=std::max(tw.rect.y,std::min(f.pos.y,tw.rect.y+tw.rect.height));
             float dx=f.pos.x-cx, dy=f.pos.y-cy, d=hypotf(dx,dy);
-            if (d<f.r) { float nx=(d>0.01f)?dx/d:0, ny=(d>0.01f)?dy/d:-1; f.pos.x+=nx*(f.r-d); f.pos.y+=ny*(f.r-d); float dot=f.vel.x*nx+f.vel.y*ny; if (dot<0) { f.vel.x-=2*dot*nx; f.vel.y-=2*dot*ny; bnc=true; } }
+            if (d<f.r) { float nx=(d>0.01f)?dx/d:0, ny=(d>0.01f)?dy/d:-1; f.pos.x+=nx*(f.r-d); f.pos.y+=ny*(f.r-d); float dot=f.vel.x*nx+f.vel.y*ny; if (!f.brawler&&dot<0) { f.vel.x-=2*dot*nx; f.vel.y-=2*dot*ny; bnc=true; } }
         }
-        if (bnc) { f.sqX=0.84f; f.sqY=1.18f; float ang=atan2f(f.vel.y,f.vel.x)+RandF(-0.14f,0.14f); float spd=BaseSpeed(f)*(f.dashBoost>0?f.boostMul:1.0f); f.vel={cosf(ang)*spd,sinf(ang)*spd}; OnWallBounce((int)idx,audio,soundOn); }
+        if (bnc) {
+            if (!f.brawler) { f.sqX=0.84f; f.sqY=1.18f; float ang=atan2f(f.vel.y,f.vel.x)+RandF(-0.14f,0.14f); float spd=BaseSpeed(f)*(f.dashBoost>0?f.boostMul:1.0f); f.vel={cosf(ang)*spd,sinf(ang)*spd}; OnWallBounce((int)idx,audio,soundOn); }
+            else if (f.wallBounceCd<=0.0f) { f.wallBounceCd=0.65f; OnWallBounce((int)idx,audio,soundOn); }
+        }
         f.angle+=fdt*((f.def->ability()=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
         RunTickAbility((int)idx,f.def,f.timerA,fdt,tIdx,audio,soundOn);
         if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn);

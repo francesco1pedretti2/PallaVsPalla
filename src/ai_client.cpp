@@ -745,3 +745,87 @@ std::string NativeNetDiagnose() {
     return b;
 #endif
 }
+// ============================================================================
+//  Bluetooth PvP JNI
+// ============================================================================
+bool NativeBtAvailable() {
+#ifdef __ANDROID__
+    return true;
+#else
+    return false;
+#endif
+}
+static void BtCallVoid(const char* name) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, name, "()V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { env->CallVoidMethod(app->activity->clazz, mid); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)name;
+#endif
+}
+static std::string BtCallStr(const char* name) {
+    std::string out;
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return out;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, name, "()Ljava/lang/String;");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { jstring js = (jstring)env->CallObjectMethod(app->activity->clazz, mid); if (env->ExceptionCheck()) env->ExceptionClear();
+        if (js) { const char* u = env->GetStringUTFChars(js, nullptr); if (u) { out = u; env->ReleaseStringUTFChars(js, u); } env->DeleteLocalRef(js); } }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)name;
+#endif
+    return out;
+}
+void NativeBtInit() { BtCallVoid("btInit"); }
+void NativeBtDiscoverable() { BtCallVoid("btDiscoverable"); }
+std::string NativeBtPaired() { return BtCallStr("btGetPaired"); }
+void NativeBtHost() { BtCallVoid("btHost"); }
+void NativeBtDisconnect() { BtCallVoid("btDisconnect"); }
+std::string NativeBtStatus() {
+#ifdef __ANDROID__
+    std::string s = BtCallStr("btStatus"); return s.empty() ? "IDLE" : s;
+#else
+    return "UNAVAILABLE";
+#endif
+}
+void NativeBtConnect(const std::string& mac) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "btConnect", "(Ljava/lang/String;)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { jstring js = env->NewStringUTF(mac.c_str()); env->CallVoidMethod(app->activity->clazz, mid, js); if (env->ExceptionCheck()) env->ExceptionClear(); env->DeleteLocalRef(js); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)mac;
+#endif
+}
+void NativeBtSend(const std::string& msg) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz);
+    static jmethodID mid = nullptr;
+    if (!mid) { mid = env->GetMethodID(cls, "btSend", "(Ljava/lang/String;)V"); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    if (mid) { jstring js = env->NewStringUTF(msg.c_str()); env->CallVoidMethod(app->activity->clazz, mid, js); if (env->ExceptionCheck()) env->ExceptionClear(); env->DeleteLocalRef(js); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)msg;
+#endif
+}
+bool NativeBtPoll(std::string& outLine) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return false;
+    bool got = false; jclass cls = env->GetObjectClass(app->activity->clazz);
+    static jmethodID mid = nullptr;
+    if (!mid) { mid = env->GetMethodID(cls, "btPoll", "()Ljava/lang/String;"); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    if (mid) { jstring js = (jstring)env->CallObjectMethod(app->activity->clazz, mid); if (env->ExceptionCheck()) env->ExceptionClear();
+        if (js) { const char* u = env->GetStringUTFChars(js, nullptr); if (u) { outLine = u; got = true; env->ReleaseStringUTFChars(js, u); } env->DeleteLocalRef(js); } }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+    return got;
+#else
+    (void)outLine; return false;
+#endif
+}

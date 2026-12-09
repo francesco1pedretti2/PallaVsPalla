@@ -67,10 +67,29 @@ void PallaGame::Warmup() {
     std::thread([k]() { try { GeminiCheckKey(k); } catch (...) {} }).detach();
 }
 void PallaGame::LoadSettings() {
-    std::ifstream f(settingsFile); if (!f.is_open()) return; float v = 1.0f; int fps = 60, vib = 1, kc = 1, th = 0, snd = 1;
-    if (f >> v >> fps >> vib >> kc >> th >> snd) { opt.volume = std::max(0.0f, std::min(1.0f, v)); opt.fps = (fps == 30 || fps == 120) ? fps : 60; opt.vibration = vib != 0; opt.killcam = kc != 0; opt.theme = std::max(0, std::min(3, th)); soundOn = snd != 0; }
+    std::ifstream f(settingsFile); if (!f.is_open()) return; float v = 1.0f; int fps = 60, vib = 1, kc = 1, th = 0, snd = 1, mus = 1, fp = 0;
+    if (f >> v >> fps >> vib >> kc >> th >> snd) {
+        if (!(f >> mus)) mus = 1; if (!(f >> fp)) fp = 0;
+        opt.volume = std::max(0.0f, std::min(1.0f, v)); opt.fps = (fps == 30 || fps == 120) ? fps : 60;
+        opt.vibration = vib != 0; opt.killcam = kc != 0; opt.theme = std::max(0, std::min(3, th)); soundOn = snd != 0;
+        opt.musicOn = mus != 0; opt.freePick = fp != 0;
+    }
 }
-void PallaGame::WriteSettings() const { std::ofstream f(settingsFile); if (f.is_open()) f << opt.volume << " " << opt.fps << " " << (opt.vibration ? 1 : 0) << " " << (opt.killcam ? 1 : 0) << " " << opt.theme << " " << (soundOn ? 1 : 0) << "\n"; }
+void PallaGame::WriteSettings() const { std::ofstream f(settingsFile); if (f.is_open()) f << opt.volume << " " << opt.fps << " " << (opt.vibration ? 1 : 0) << " " << (opt.killcam ? 1 : 0) << " " << opt.theme << " " << (soundOn ? 1 : 0) << " " << (opt.musicOn ? 1 : 0) << " " << (opt.freePick ? 1 : 0) << "\n"; }
+void PallaGame::LoadStats() {
+    ballStats.clear(); std::ifstream f(statsFile); if (!f.is_open()) return; std::string id; int w = 0, l = 0;
+    while (f >> id >> w >> l) ballStats[id] = { w, l };
+}
+void PallaGame::WriteStats() const {
+    std::ofstream f(statsFile); if (!f.is_open()) return;
+    for (const auto& kv : ballStats) f << kv.first << " " << kv.second.wins << " " << kv.second.losses << "\n";
+}
+void PallaGame::RecordRoundStat(int winner) {
+    if (training || twoPlayer || activeMatch.fighters.empty()) return;
+    auto add = [&](const BallDef* d) { if (!d) return; auto& st = ballStats[d->id]; if (winner == 0) st.wins++; else st.losses++; };
+    add(selectedPrimary); if (selectedSecondary) add(selectedSecondary);
+    WriteStats();
+}
 void PallaGame::ApplySettings() { SetMasterVolume(opt.volume); SetTargetFPS(opt.fps); SetArenaTheme(opt.theme); NativeSetRefreshRate((float)opt.fps); }
 
 void PallaGame::LoadSave() { std::ifstream f(saveFile); if (!f.is_open()) return; std::string l; if (std::getline(f, l)) { std::istringstream iss(l); iss >> save.wins >> save.streak >> save.rp >> save.level >> save.xp >> save.bestWave; } if (save.level < 1) save.level = 1; }
@@ -154,7 +173,7 @@ void PallaGame::WriteEdits() const {
 // ============================================================================
 void PallaGame::Init(const std::string& dataDir) {
     LocalLlmSetDataDir(dataDir);
-    saveFile = dataDir + "palla_vs_palla_save.txt"; customFile = dataDir + "palla_vs_palla_custom.txt"; keyFile = dataDir + "palla_gemini_key.txt"; editsFile = dataDir + "palla_vs_palla_edits.txt"; settingsFile = dataDir + "palla_vs_palla_settings.txt";
+    saveFile = dataDir + "palla_vs_palla_save.txt"; customFile = dataDir + "palla_vs_palla_custom.txt"; keyFile = dataDir + "palla_gemini_key.txt"; editsFile = dataDir + "palla_vs_palla_edits.txt"; settingsFile = dataDir + "palla_vs_palla_settings.txt"; statsFile = dataDir + "palla_vs_palla_stats.txt"; statsFile = dataDir + "palla_vs_palla_stats.txt";
     audio = Audio_Init(); ui.Init(); GfxInit();
     previewTex = LoadRenderTexture(640, 480); SetTextureFilter(previewTex.texture, TEXTURE_FILTER_BILINEAR);
     trainDummy.id = "__dummy"; trainDummy.name = "Sacco 1000 HP"; trainDummy.isDummy = true; trainDummy.frozen = true; trainDummy.hp = 1000; trainDummy.dmg = 0; trainDummy.speedMult = 0.0f;
@@ -166,7 +185,7 @@ void PallaGame::Init(const std::string& dataDir) {
       bossDef.id = "__boss"; bossDef.name = "Titano"; bossDef.hp = ps.hp; bossDef.dmg = ps.dmg; bossDef.speedMult = ps.speed; bossDef.baseRadius = ps.size; bossDef.rarity = ps.rarity; bossDef.color = ps.color;
       bossDef.visualStyle = ps.style; bossDef.shield = ps.shield; bossDef.regen = ps.regen; bossDef.scriptRules = ps.rules; bossDef.desc = "Il boss: onde d'urto, raffiche e cloni. Battilo prima di perdere i tuoi 3 cuori."; }
     for (const auto& b : GetBallCatalog()) originals[b.id] = b;     // copia di fabbrica (per "Ripristina originale")
-    LoadKey(); LoadCustomBalls(); LoadEdits(); LoadSave(); LoadSettings(); ApplySettings(); modalKey = geminiApiKey; Warmup();
+    LoadKey(); LoadCustomBalls(); LoadEdits(); LoadSave(); LoadStats(); LoadSettings(); ApplySettings(); modalKey = geminiApiKey; Warmup();
     const auto& db = GetBallCatalog();
     demoMatch.Init({ { &db[0], nullptr } }, { { &db[1], nullptr } }, true, false, 0.4f, 0, 0, 1.0f, 0.0f);
     for (const auto& b : db) BuildSprite(&b);
@@ -197,13 +216,15 @@ void PallaGame::RollDraftThree() {
     draftChoices.assign(all.begin(), all.begin() + std::min<size_t>(3, all.size()));
 }
 void PallaGame::StartNewMatch() {
-    allyHearts = 3; enemyHearts = (mode == GameMode::MODE_BOSS) ? 1 : 3; roundNum = 1; survWave = 1; survCarry = 0; pickingP2 = false; if (mode != GameMode::MODE_1V1) twoPlayer = false;
+    allyHearts = 3; enemyHearts = (mode == GameMode::MODE_BOSS || mode == GameMode::MODE_BRAWL) ? 1 : 3;
+    roundNum = 1; survWave = 1; survCarry = 0; pickingP2 = false; if (mode != GameMode::MODE_1V1 && mode != GameMode::MODE_BRAWL) twoPlayer = false;
     upgHp = 0; upgDmg = 0; upgSpd = 1.0f; upgRegen = 0.0f; PrepareNextRound();
 }
-void PallaGame::StartTwoPlayer() { mode = GameMode::MODE_1V1; twoPlayer = true; StartNewMatch(); }
+void PallaGame::StartTwoPlayer() { btActive = false; mode = GameMode::MODE_1V1; twoPlayer = true; StartNewMatch(); }
 
 void PallaGame::PrepareNextRound() {
-    selectedPrimary = nullptr; selectedSecondary = nullptr; pickingSecondFusion = false; rpsPlayer = -1; rpsEnemy = -1; rpsOutcome = 0; rpsShowTimer = 0; pickingP2 = false; aimPlayer = 1;
+    selectedPrimary = nullptr; selectedSecondary = nullptr; p2Ball = nullptr; pickingSecondFusion = false; rpsPlayer = -1; rpsEnemy = -1; rpsOutcome = 0; rpsShowTimer = 0; pickingP2 = false; aimPlayer = 1;
+    btHostReady = false; btClientReady = false; btClientBallId.clear();
     const auto& db = GetBallCatalog(); auto pickE = [&]() -> const BallDef* { size_t i = rand() % db.size(); while (db[i].deleted) i = (i + 1) % db.size(); return &db[i]; };
     roundEnemies.clear();
     if (mode == GameMode::MODE_2V2) { roundEnemies.push_back({ pickE(), nullptr }); roundEnemies.push_back({ pickE(), nullptr }); roundAlly = pickE(); }
@@ -212,7 +233,13 @@ void PallaGame::PrepareNextRound() {
     if (mode == GameMode::MODE_BOSS) { roundEnemies.clear(); roundEnemies.push_back({ &bossDef, nullptr }); roundAlly = nullptr; }
     if (mode == GameMode::MODE_SURVIVAL) { MakeWaveEnemies(); roundAlly = nullptr; }
     roundMut = (mutator == 7) ? 1 + rand() % 6 : mutator;
-    RollDraftThree(); state = (mode == GameMode::MODE_RPS) ? GameState::RPS : GameState::DRAFT; SND(SFX_CLICK);
+    draftWaitTimer = btActive ? 0.0f : 3.0f;
+    RollDraftThree();
+    if (btActive && btIsHost) {
+        std::string m = "ROUND:" + std::to_string((int)mode) + ":" + std::to_string(roundMut) + ":" + (roundEnemies.empty() ? "blade" : roundEnemies[0].first->id);
+        NativeBtSend(m);
+    }
+    state = (mode == GameMode::MODE_RPS && !btActive) ? GameState::RPS : GameState::DRAFT; SND(SFX_CLICK);
 }
 
 // ---------------- mutatori e modalita' speciali ----------------
@@ -231,14 +258,19 @@ void PallaGame::ApplyMutator(ArenaMatch& m, int mut) {
 
 void PallaGame::SetupMatchExtras(ArenaMatch& m, bool launching) {
     ApplyMutator(m, roundMut);
-    if (mode == GameMode::MODE_SURVIVAL) {   // ondate sempre piu' forti; la vita si porta dietro da un'ondata all'altra
+    if (mode == GameMode::MODE_BRAWL && !m.fighters.empty()) {
+        m.brawl = true;
+        m.fighters[0].brawler = true;
+        if (btActive && m.fighters.size() > 1) m.fighters[1].brawler = true;
+    }
+    if (mode == GameMode::MODE_SURVIVAL) {
         float hpMul = 1.0f + 0.15f * (float)(survWave - 1); int bonus = (survWave - 1) / 2;
         for (auto& f : m.fighters) if (f.team == 1) { f.maxHp = (int)((float)f.maxHp * hpMul); f.hp = f.maxHp; f.bonusDmg += bonus; }
         if (survCarry > 0 && !m.fighters.empty()) m.fighters[0].hp = std::max(1, std::min(m.fighters[0].maxHp, survCarry));
     }
-    if (twoPlayer && m.fighters.size() > 1) {   // il giocatore 2 ha scelto la sua direzione
+    if ((twoPlayer || btActive) && m.fighters.size() > 1) {
         Fighter& f = m.fighters[1]; float sp = std::max(8.0f, std::hypot(f.vel.x, f.vel.y)); f.look = aimAngle2;
-        if (launching) f.vel = { cosf(aimAngle2) * sp, sinf(aimAngle2) * sp };
+        if (launching && !f.brawler) f.vel = { cosf(aimAngle2) * sp, sinf(aimAngle2) * sp };
     }
 }
 
@@ -253,13 +285,16 @@ void PallaGame::StartSurvivalWave() {
 
 void PallaGame::BeginAimPhase() {
     aimAngle = 0.0f; aimAngle2 = 3.14159f; aimPlayer = 1; aimTimer = 8.0f;
+    if ((twoPlayer || btActive) && p2Ball) { roundEnemies.clear(); roundEnemies.push_back({ p2Ball, nullptr }); }
     std::vector<std::pair<const BallDef*, const BallDef*>> allies = { { selectedPrimary, selectedSecondary } };
     if (roundAlly) allies.push_back({ roundAlly, nullptr });
     activeMatch.Init(allies, roundEnemies, false, mode == GameMode::MODE_RANKED, aimAngle, upgHp + (rpsOutcome == 1 ? 25 : 0), upgDmg + (rpsOutcome == 1 ? 2 : 0), upgSpd, upgRegen);
     SetupMatchExtras(activeMatch, false);
+    if (mode == GameMode::MODE_BRAWL) { LaunchRound(); return; }
     state = GameState::AIM;
 }
 void PallaGame::LaunchRound() {
+    if ((twoPlayer || btActive) && p2Ball) { roundEnemies.clear(); roundEnemies.push_back({ p2Ball, nullptr }); }
     std::vector<std::pair<const BallDef*, const BallDef*>> allies = { { selectedPrimary, selectedSecondary } };
     if (roundAlly) allies.push_back({ roundAlly, nullptr });
     activeMatch.Init(allies, roundEnemies, false, mode == GameMode::MODE_RANKED, aimAngle, upgHp + (rpsOutcome == 1 ? 25 : 0), upgDmg + (rpsOutcome == 1 ? 2 : 0), upgSpd, upgRegen);
@@ -269,6 +304,8 @@ void PallaGame::LaunchRound() {
 void PallaGame::OnRoundEnded() {
     if (training) { OnTrainRoundEnded(); return; }
     lastRoundWinner = activeMatch.winnerTeam;
+    RecordRoundStat(lastRoundWinner);
+    RecordRoundStat(lastRoundWinner);
     if (mode == GameMode::MODE_SURVIVAL) {   // sopravvivenza: una sola vita, ondate infinite
         if (lastRoundWinner == 0) {
             int hp = activeMatch.fighters.empty() ? 1 : std::max(1, activeMatch.fighters[0].hp), mx = activeMatch.fighters.empty() ? 1 : activeMatch.fighters[0].maxHp;
@@ -452,6 +489,7 @@ void PallaGame::AppendTyped(std::string& t, size_t maxLen, bool singleLine) {
 //  Logica per frame
 // ============================================================================
 void PallaGame::HandleBack() {
+    if (btOpen) { btOpen = false; return; }
     if (syntaxOpen) { syntaxOpen = false; return; }
     if (codeOpen) { codeOpen = false; return; }
     if (diagOpen) { diagOpen = false; return; }
@@ -468,7 +506,10 @@ void PallaGame::HandleBack() {
 
 void PallaGame::Logic(float dt) {
     const InputState& in = ui.in;
+    Audio_UpdateMusic(&audio, soundOn && opt.musicOn, opt.volume);
+    if (btActive) BtHandleNet(dt);
     if (toastTimer > 0.0f) toastTimer -= dt;
+    if ((state == GameState::DRAFT || state == GameState::ALL_PICK) && draftWaitTimer > 0.0f) draftWaitTimer = std::max(0.0f, draftWaitTimer - dt);
     if (delConfirm > 0.0f) delConfirm -= dt;
     if (rateFinished.exchange(false)) {   // un calcolo di potenza e' terminato
         if (rateThread.joinable()) rateThread.join();
@@ -496,6 +537,9 @@ void PallaGame::Logic(float dt) {
             if (!ps.rules.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) { editDraft.scriptRules = ps.rules; codeErr.clear(); SetToast(ps.warnings.empty() ? "Regole aggiornate" : "Regole aggiornate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
             else codeErr = "Nessuna regola valida nel testo";
         }
+        else if (nativeTarget == 7) {
+            collSearch = in.nativeText.substr(0, 40); collScroll = 0;
+        }
         else if (nativeTarget == 6) {
             std::string val = in.nativeText;
             if (ruleTextTarget == 1) ruleDraft.cond = val;
@@ -513,6 +557,7 @@ void PallaGame::Logic(float dt) {
         std::string* tg = (ruleTextTarget==1?&ruleDraft.cond:(ruleTextTarget==2?&ruleDraft.amt:(ruleTextTarget==3?&ruleDraft.interval:(ruleTextTarget==4?&ruleDraft.strArg:&ruleDraft.ang))));
         AppendTyped(*tg, 80, true); if (in.enter) ruleTextTarget = 0;
     }
+    else if ((state == GameState::COLLECTION || state == GameState::DRAFT || state == GameState::ALL_PICK) && collFocus == 1) { AppendTyped(collSearch, 40, true); if (in.enter) collFocus = 0; }
     else if (state == GameState::AI_CHAT) { AppendTyped(chatInput, 400, true); if (in.enter) SendAiChatMessage(); }
     else if (state == GameState::EDIT && editFocus != 0) {
         if (editFocus == 1) AppendTyped(editDraft.name, 22, true); else AppendTyped(editDraft.desc, 160, true);
@@ -544,7 +589,44 @@ void PallaGame::Logic(float dt) {
     if (state == GameState::RPS && rpsPlayer >= 0) { rpsShowTimer -= dt; if (rpsShowTimer <= 0.0f) state = GameState::DRAFT; return; }
     if (state == GameState::LOBBY) demoMatch.Update(dt, &audio, false);
     if (state == GameState::ARENA) {
-        if (!trainSettings) for (int s = 0; s < simSpeed; s++) if (!activeMatch.ended) activeMatch.Update(dt, &audio, soundOn);
+        if (mode == GameMode::MODE_BRAWL && !activeMatch.ended && !activeMatch.fighters.empty() && (!btActive || btIsHost)) {
+            Vector2 mv{0, 0};
+            if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) mv.y -= 1.0f;
+            if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) mv.y += 1.0f;
+            if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) mv.x -= 1.0f;
+            if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) mv.x += 1.0f;
+            Rectangle atkBtn = { W - 150.0f, H - 170.0f, 126.0f, 126.0f };
+            if (in.pressed && in.pressPos.x < W * 0.48f && in.pressPos.y > 70.0f) { joyCenter = in.pressPos; joyActive = true; }
+            if (!in.down) joyActive = false;
+            if (joyActive) {
+                Vector2 d = { in.pos.x - joyCenter.x, in.pos.y - joyCenter.y };
+                float l = std::hypot(d.x, d.y);
+                if (l > 8.0f) mv = { d.x / std::max(45.0f, l), d.y / std::max(45.0f, l) };
+            }
+            bool fire = IsKeyDown(KEY_SPACE) || IsKeyDown(KEY_F) || (in.down && ui.Inside(atkBtn, in.pressPos));
+            Vector3 bp = { activeMatch.fighters[0].pos.x, activeMatch.fighters[0].r, activeMatch.fighters[0].pos.y };
+            Vector2 sp = GetWorldToScreen(bp, curCam); sp.x /= ui.scale; sp.y /= ui.scale;
+            if (in.pos.x > 0 && !joyActive && !ui.Inside(atkBtn, in.pos) && std::hypot(in.pos.x - sp.x, in.pos.y - sp.y) > 12.0f)
+                brawlAimAng = atan2f(in.pos.y - sp.y, in.pos.x - sp.x);
+            else if (std::hypot(mv.x, mv.y) > 0.1f) brawlAimAng = atan2f(mv.y, mv.x);
+            if (!btActive && !fire && in.pressed && in.pressPos.x >= W * 0.48f && !ui.Inside(atkBtn, in.pressPos) && in.pressPos.y > 70.0f) fire = true;
+            activeMatch.BrawlControl(0, mv, brawlAimAng, fire, &audio, soundOn);
+        }
+        if (btActive && !btIsHost) {
+            if (mode == GameMode::MODE_BRAWL && !activeMatch.fighters.empty()) {
+                Vector2 mv{0,0};
+                if (IsKeyDown(KEY_W)||IsKeyDown(KEY_UP)) mv.y-=1; if (IsKeyDown(KEY_S)||IsKeyDown(KEY_DOWN)) mv.y+=1;
+                if (IsKeyDown(KEY_A)||IsKeyDown(KEY_LEFT)) mv.x-=1; if (IsKeyDown(KEY_D)||IsKeyDown(KEY_RIGHT)) mv.x+=1;
+                Rectangle atkBtn = { W - 150.0f, H - 170.0f, 126.0f, 126.0f };
+                if (in.pressed && in.pressPos.x < W * 0.48f && in.pressPos.y > 70.0f) { joyCenter = in.pressPos; joyActive = true; }
+                if (!in.down) joyActive = false;
+                if (joyActive) { Vector2 d = { in.pos.x - joyCenter.x, in.pos.y - joyCenter.y }; float l = std::hypot(d.x, d.y); if (l > 8.0f) mv = { d.x / std::max(45.0f, l), d.y / std::max(45.0f, l) }; }
+                bool fire = IsKeyDown(KEY_SPACE) || (in.down && ui.Inside(atkBtn, in.pressPos));
+                if (std::hypot(mv.x, mv.y) > 0.1f) brawlAimAng = atan2f(mv.y, mv.x);
+                BtSendInput(mv, brawlAimAng, fire);
+            }
+        } else if (!trainSettings) for (int s = 0; s < simSpeed; s++) if (!activeMatch.ended) activeMatch.Update(dt, &audio, soundOn);
+        if (btActive && btIsHost) { btSyncT += dt; if (btSyncT >= 0.05f) { btSyncT = 0; BtSendState(); } }
         if (training && !trainSettings) {   // curva dei danni: un punto ogni mezzo secondo
             auto& cv = trainCurve[std::max(0, std::min(2, trainRound - 1))];
             while (activeMatch.time >= (float)(cv.size() + 1) * 0.5f && cv.size() < 400) { float d = 0; for (const auto& f : activeMatch.fighters) if (f.team == 1 && !f.isMinion) { d = (float)std::max(0, trainOppMax - std::max(0, f.hp)); break; } cv.push_back(d); }
@@ -591,7 +673,7 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
     } else if (state == GameState::ARENA || state == GameState::ROUND_END) RenderArena3D(activeMatch, curCam, globalTime);
 
     BeginMode2D(c2);
-    if (keyModal || trainSettings || diagOpen || ruleEdit || codeOpen || syntaxOpen) ui.enabled = false;
+    if (keyModal || trainSettings || diagOpen || ruleEdit || codeOpen || syntaxOpen || btOpen) ui.enabled = false;
     switch (state) {
         case GameState::LOBBY: ScreenLobby(); break;
         case GameState::COLLECTION: ScreenCollection(); break;
@@ -613,6 +695,7 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
     if (ruleEdit) RuleEditorModal();
     if (codeOpen) CodeModal();
     if (syntaxOpen) SyntaxModal();
+    if (btOpen) BtModal();
     EndMode2D();
 }
 
@@ -704,8 +787,13 @@ int PallaGame::BallCard(const BallDef* def, Rectangle r, bool hl, bool showDesc,
     if (def->isCustom) ui.Pill({ q.x + q.width - 40, q.y + 10, 30, 20 }, "AI", Pal::Cyan, { 8, 22, 34, 255 }, 11.5f);
     float ny = q.y + 6 + s + 6;
     ui.TextC(ui.Fit(def->name, q.width - 20, 18, true).c_str(), q.x + q.width * 0.5f, ny + 9, 18, Pal::Text, true);
-    char st[40]; std::snprintf(st, sizeof(st), "HP %d    DMG %d", def->hp, def->dmg);
+    char st[48]; std::snprintf(st, sizeof(st), "HP %d    DMG %d", def->hp, def->dmg);
     ui.TextC(st, q.x + q.width * 0.5f, ny + 32, 14, { 150, 190, 240, 255 }, true);
+    auto bIt = ballStats.find(def->id);
+    if (bIt != ballStats.end() && (bIt->second.wins + bIt->second.losses) > 0) {
+        char bs[24]; std::snprintf(bs, sizeof(bs), "%dV-%dS", bIt->second.wins, bIt->second.losses);
+        ui.Pill({ q.x + q.width - 60, q.y + 34, 50, 17 }, bs, { 26, 40, 68, 220 }, Pal::Gold, 10.5f);
+    }
     float bottom = q.y + q.height - (buttons ? 46.0f : 10.0f);
     if (showDesc && bottom - (ny + 48) > 16) ui.Wrap(def->desc, q.x + 14, ny + 50, q.width - 28, 12.5f, Pal::Muted, true, false, std::max(1, (int)((bottom - ny - 50) / 16.0f)));
     int res = 0;
@@ -756,16 +844,42 @@ void PallaGame::ScreenCollection() {
     else { ui.Text("ELENCO PALLE", cx, 74, 24, Pal::Text, true); char cnt[40]; int live2 = 0; for (const auto& b : GetBallCatalog()) if (!b.deleted) live2++; std::snprintf(cnt, sizeof(cnt), "%d palle sbloccate", live2); ui.Text(cnt, cx + 190, 82, 14, Pal::Muted); }
     // filtri rarità
     const char* names[7] = { "TUTTE", RarityName(Rarity::Raro), RarityName(Rarity::SuperRaro), RarityName(Rarity::Epico), RarityName(Rarity::Mitico), RarityName(Rarity::Leggendario), RarityName(Rarity::Ultra) };
-    float fx = cx, fy = 108; 
+    float fx = cx, fy = 106;
     for (int i = 0; i < 7; i++) {
-        float w = ui.Measure(names[i], 13, true).x + 26; Color c = (i == 0) ? Pal::Cyan : RarityColor((Rarity)(i - 1));
-        if (ui.Chip({ fx, fy, w, 30 }, names[i], c, rarFilter == i - 1, 13)) { rarFilter = i - 1; collScroll = 0; SND(SFX_CLICK); }
-        fx += w + 8;
+        float w = ui.Measure(names[i], 12.5f, true).x + 22; Color c = (i == 0) ? Pal::Cyan : RarityColor((Rarity)(i - 1));
+        if (ui.Chip({ fx, fy, w, 28 }, names[i], c, rarFilter == i - 1, 12.5f)) { rarFilter = i - 1; collScroll = 0; SND(SFX_CLICK); }
+        fx += w + 6;
     }
-    if (!collPick && ui.Button({ cx + cw - 118, 70, 118, 32 }, "Importa palla", Pal::PanelHi, Pal::Cyan, 13.5f)) { if (ImportBall()) collScroll = 1e6f; }
-    Rectangle area = { cx, 148, cw, H - 148 - 10 };
+    if (ui.Chip({ fx, fy, 88, 28 }, "Solo mie", Pal::Purple, collMineOnly, 12.5f)) { collMineOnly = !collMineOnly; collScroll = 0; SND(SFX_CLICK); }
+    // Barra di ricerca
+    Rectangle sr = { cx + cw - 336, 70, 210, 30 };
+    ui.Panel(sr, 10, { 16, 22, 42, 255 }, collFocus == 1 ? Pal::Cyan : Pal::Border, 1.3f, false);
+    if (collSearch.empty()) ui.Text("Cerca palla...", sr.x + 10, sr.y + 6, 14, Pal::Dim);
+    else ui.Text(ui.Fit(collSearch, sr.width - 36, 14).c_str(), sr.x + 10, sr.y + 6, 14, Pal::Text);
+    if (ui.Click(sr)) {
+#ifdef __ANDROID__
+        nativeTarget = 7; OpenNativeInputDialog("Cerca palla per nome", collSearch);
+#else
+        collFocus = 1;
+#endif
+    }
+    if (!collSearch.empty() && ui.Button({ sr.x + sr.width - 26, sr.y + 3, 22, 24 }, "X", Pal::PanelHi, Pal::Red, 12)) { collSearch.clear(); collScroll = 0; }
+    if (!collPick && ui.Button({ cx + cw - 118, 70, 118, 30 }, "Importa palla", Pal::PanelHi, Pal::Cyan, 13.5f)) { if (ImportBall()) collScroll = 1e6f; }
+    Rectangle area = { cx, 144, cw, H - 144 - 10 };
     int cols = std::max(2, (int)((cw + 14) / 214.0f)); float gap = 14, cwid = (cw - gap * (cols - 1)) / cols, ch = 268;
-    std::vector<const BallDef*> items; for (const auto& b : GetBallCatalog()) if (!b.deleted && (rarFilter < 0 || (int)b.rarity == rarFilter)) items.push_back(&b);
+    std::string qLow = collSearch; for (char& c : qLow) c = (char)std::tolower((unsigned char)c);
+    std::vector<const BallDef*> items;
+    for (const auto& b : GetBallCatalog()) {
+        if (b.deleted) continue;
+        if (rarFilter >= 0 && (int)b.rarity != rarFilter) continue;
+        if (collMineOnly && !b.isCustom && !editedIds.count(b.id)) continue;
+        if (!qLow.empty()) {
+            std::string nl = b.name; for (char& c : nl) c = (char)std::tolower((unsigned char)c);
+            std::string dl = b.desc; for (char& c : dl) c = (char)std::tolower((unsigned char)c);
+            if (nl.find(qLow) == std::string::npos && dl.find(qLow) == std::string::npos) continue;
+        }
+        items.push_back(&b);
+    }
     int off = collPick ? 0 : 2; int total = (int)items.size() + off; int rows = (total + cols - 1) / cols; float contentH = rows * (ch + gap) + 8, maxScroll = std::max(0.0f, contentH - area.height);
     const InputState& in = ui.in;
     if (ui.enabled && ui.Inside(area, in.pos)) collScroll -= in.wheel * 60.0f;
@@ -997,28 +1111,100 @@ void PallaGame::ScreenRps() {
 // ============================================================================
 void PallaGame::ScreenDraft() {
     char hdr[96];
-    if (mode == GameMode::MODE_FUSION) std::snprintf(hdr, sizeof(hdr), "ROUND %d  -  SCEGLI %s (FUSIONE)", roundNum, pickingSecondFusion ? "LA 2ª PALLA" : "LA 1ª PALLA");
+    if (btActive) std::snprintf(hdr, sizeof(hdr), "BLUETOOTH PvP  -  SCEGLI LA TUA PALLA");
+    else if (twoPlayer) std::snprintf(hdr, sizeof(hdr), "2 GIOCATORI  -  TOCCA AL GIOCATORE %d", pickingP2 ? 2 : 1);
+    else if (mode == GameMode::MODE_FUSION) std::snprintf(hdr, sizeof(hdr), "ROUND %d  -  SCEGLI %s (FUSIONE)", roundNum, pickingSecondFusion ? "LA 2ª PALLA" : "LA 1ª PALLA");
     else std::snprintf(hdr, sizeof(hdr), "ROUND %d  -  SCEGLI LA TUA PALLA", roundNum);
     Hud();
-    ui.TextC(hdr, W * 0.5f, 98, 28, Pal::Text, true);
-    if (!roundEnemies.empty() && roundEnemies[0].first) {
-        std::string en = "Avversario: " + roundEnemies[0].first->name; if (roundEnemies[0].second) en += " + " + roundEnemies[0].second->name; if (roundEnemies.size() > 1) en += "  (+1 nemico)";
-        ui.TextC(en.c_str(), W * 0.5f, 128, 16, Pal::Muted, false);
+    ui.TextC(hdr, W * 0.5f, 76, 24, Pal::Text, true);
+
+    // Anteprima visiva dell'avversario (sempre visibile + 3s di attesa prima di scegliere)
+    float cy = 100;
+    if (!btActive && !twoPlayer && !roundEnemies.empty() && roundEnemies[0].first) {
+        const BallDef* ed = roundEnemies[0].first;
+        Rectangle ep = { W * 0.5f - 320, cy, 640, 86 };
+        ui.Panel(ep, 14, { 26, 18, 32, 240 }, A(Pal::Red, 0.7f), 1.6f);
+        const RenderTexture2D* ert = GetSprite(ed); Rectangle esp = { ep.x + 12, ep.y + 5, 76, 76 };
+        if (ert) DrawSprite(*ert, esp); else ui.Orb(esp.x + 38, esp.y + 38, 22, ed->color);
+        ui.Pill({ ep.x + 98, ep.y + 10, 96, 18 }, "AVVERSARIO", Pal::Red, WHITE, 10.5f);
+        std::string ename = ed->name + (roundEnemies[0].second ? " + " + roundEnemies[0].second->name : "");
+        ui.Text(ui.Fit(ename, 330, 18, true).c_str(), ep.x + 204, ep.y + 8, 18, Pal::Text, true);
+        char est[48]; std::snprintf(est, sizeof(est), "HP %d  |  DMG %d  |  %s", ed->hp, ed->dmg, RarityName(ed->rarity));
+        ui.Text(est, ep.x + 98, ep.y + 34, 13, { 255, 190, 200, 255 }, true);
+        ui.Wrap(ed->desc, ep.x + 98, ep.y + 52, ep.width - 114, 12, Pal::Muted, true, false, 1);
+        cy += 94;
     }
-    float cw = std::min(300.0f, (W - 96) / 3.0f), gap = 18, sx = W * 0.5f - (cw * 3 + gap * 2) * 0.5f, ch = std::min(318.0f, H - 270.0f), cy = 150;
-    for (size_t i = 0; i < draftChoices.size(); i++) {
-        Rectangle r = { sx + i * (cw + gap), cy, cw, ch }; BallCard(draftChoices[i], r, ui.Held(r), true);
-        if (ui.Click(r)) {
-            SND(SFX_CLICK);
-            if (mode == GameMode::MODE_FUSION && !pickingSecondFusion) { selectedPrimary = draftChoices[i]; pickingSecondFusion = true; RollDraftThree(); }
-            else if (mode == GameMode::MODE_FUSION) { selectedSecondary = draftChoices[i]; BeginAimPhase(); }
-            else { selectedPrimary = draftChoices[i]; BeginAimPhase(); }
+
+    if (draftWaitTimer > 0.0f) {
+        char wb[48]; std::snprintf(wb, sizeof(wb), "Osserva l'avversario... %.1fs", draftWaitTimer);
+        ui.TextC(wb, W * 0.5f, cy + 16, 18, Pal::Gold, true);
+        ui.Bar({ W * 0.5f - 180, cy + 32, 360, 10 }, 1.0f - (draftWaitTimer / 3.0f), Pal::Gold, { 36, 44, 70, 255 });
+        return;
+    }
+
+    auto pickBall = [&](const BallDef* b) {
+        SND(SFX_CLICK);
+        if (btActive) {
+            selectedPrimary = b;
+            NativeBtSend(std::string("BALL:") + b->id);
+            if (btIsHost) btHostReady = true; else btClientReady = true;
+            if (btHostReady && btClientReady) { p2Ball = FindBallById(btClientBallId); BeginAimPhase(); }
+            else SetToast("In attesa dell'altro giocatore Bluetooth...");
             return;
         }
+        if (twoPlayer && !pickingP2) { selectedPrimary = b; pickingP2 = true; RollDraftThree(); return; }
+        if (twoPlayer && pickingP2) { p2Ball = b; BeginAimPhase(); return; }
+        if (mode == GameMode::MODE_FUSION && !pickingSecondFusion) { selectedPrimary = b; pickingSecondFusion = true; RollDraftThree(); }
+        else if (mode == GameMode::MODE_FUSION) { selectedSecondary = b; BeginAimPhase(); }
+        else { selectedPrimary = b; BeginAimPhase(); }
+    };
+
+    if (opt.freePick || btActive) {
+        // Scelta libera tra tutte le palle dell'elenco
+        Rectangle sr = { W * 0.5f - 280, cy, 340, 32 };
+        ui.Panel(sr, 10, { 16, 22, 42, 255 }, collFocus == 1 ? Pal::Cyan : Pal::Border, 1.3f, false);
+        if (collSearch.empty()) ui.Text("Cerca palla da usare...", sr.x + 12, sr.y + 7, 14, Pal::Dim);
+        else ui.Text(ui.Fit(collSearch, sr.width - 36, 14).c_str(), sr.x + 12, sr.y + 7, 14, Pal::Text);
+        if (ui.Click(sr)) {
+#ifdef __ANDROID__
+            nativeTarget = 7; OpenNativeInputDialog("Cerca palla", collSearch);
+#else
+            collFocus = 1;
+#endif
+        }
+        if (ui.Button({ sr.x + sr.width + 12, cy, 208, 32 }, "Torna alla lobby", Pal::PanelHi, Pal::Text, 14)) Go(GameState::LOBBY);
+        Rectangle area = { 24, cy + 40, W - 48, H - (cy + 48) };
+        std::string ql = collSearch; for (char& c : ql) c = (char)std::tolower((unsigned char)c);
+        std::vector<const BallDef*> list;
+        for (const auto& b : GetBallCatalog()) if (!b.deleted) {
+            std::string nl = b.name; for (char& c : nl) c = (char)std::tolower((unsigned char)c);
+            if (ql.empty() || nl.find(ql) != std::string::npos) list.push_back(&b);
+        }
+        int cols = std::max(3, (int)((area.width + 12) / 210.0f)); float gap = 12, cw = (area.width - gap * (cols - 1)) / cols, ch = 205;
+        int rows = ((int)list.size() + cols - 1) / cols; float maxS = std::max(0.0f, rows * (ch + gap) - area.height);
+        const InputState& in = ui.in;
+        if (ui.enabled && ui.Inside(area, in.pos)) collScroll -= in.wheel * 60.0f;
+        if (ui.enabled && in.down && ui.Inside(area, in.pressPos)) collScroll -= in.dragDy;
+        collScroll = std::max(0.0f, std::min(maxS, collScroll));
+        ui.ScissorBegin(area);
+        for (size_t i = 0; i < list.size(); i++) {
+            Rectangle r = { area.x + (i % cols) * (cw + gap), area.y + (i / cols) * (ch + gap) - collScroll, cw, ch };
+            if (r.y > area.y + area.height || r.y + r.height < area.y) continue;
+            BallCard(list[i], r, ui.Held(r) && ui.Inside(area, in.pos), false);
+            if (ui.Click(r) && ui.Inside(area, in.pos)) { pickBall(list[i]); break; }
+        }
+        ui.ScissorEnd();
+        return;
     }
-    float by = cy + ch + 22;
-    if (ui.Button({ W * 0.5f - 250, by, 230, 54 }, "Cambia le 3 palle", Pal::PanelHi, Pal::Text, 17)) { RollDraftThree(); SND(SFX_CLICK); }
-    if (ui.Button({ W * 0.5f + 20, by, 230, 54 }, "Torna alla lobby", Pal::PanelHi, Pal::Text, 17)) Go(GameState::LOBBY);
+
+    float cw = std::min(290.0f, (W - 96) / 3.0f), gap = 18, sx = W * 0.5f - (cw * 3 + gap * 2) * 0.5f, ch = std::min(290.0f, H - cy - 86.0f);
+    for (size_t i = 0; i < draftChoices.size(); i++) {
+        Rectangle r = { sx + i * (cw + gap), cy, cw, ch }; BallCard(draftChoices[i], r, ui.Held(r), true);
+        if (ui.Click(r)) { pickBall(draftChoices[i]); return; }
+    }
+    float by = cy + ch + 14;
+    if (ui.Button({ W * 0.5f - 250, by, 230, 50 }, "Cambia le 3 palle", Pal::PanelHi, Pal::Text, 16)) { RollDraftThree(); SND(SFX_CLICK); }
+    if (ui.Button({ W * 0.5f + 20, by, 230, 50 }, "Torna alla lobby", Pal::PanelHi, Pal::Text, 16)) Go(GameState::LOBBY);
 }
 
 // ============================================================================
@@ -1038,8 +1224,20 @@ void PallaGame::ScreenAim() {
 // ============================================================================
 //  ARENA
 // ============================================================================
+void PallaGame::SurvHud() {
+    char sb[64]; std::snprintf(sb, sizeof(sb), "ONDATA %d  |  Record: %d", survWave, save.bestWave);
+    ui.Panel({ W * 0.5f - 150, 60, 300, 30 }, 15, { 10, 16, 32, 215 }, A(Pal::Green, 0.7f), 1.3f);
+    ui.TextC(sb, W * 0.5f, 75, 14, Pal::Green, true);
+}
+
 void PallaGame::ScreenArena() {
     RenderArenaOverlay(activeMatch, curCam, ui); DrawVignette(ui, 90);
+    if (mode == GameMode::MODE_SURVIVAL) SurvHud();
+    if (mode == GameMode::MODE_BRAWL && state == GameState::ARENA) {
+        if (joyActive) { DrawCircleV(joyCenter, 46, { 34, 211, 238, 45 }); DrawRing(joyCenter, 44, 48, 0, 360, 32, { 34, 211, 238, 170 }); DrawCircleV(ui.in.pos, 18, { 34, 211, 238, 150 }); }
+        else { DrawRing({ 105, H - 110 }, 38, 42, 0, 360, 32, { 255, 255, 255, 65 }); ui.TextC("MUOVI", 105, H - 110, 13, { 255, 255, 255, 110 }, true); }
+        ui.Button({ W - 150.0f, H - 170.0f, 126.0f, 126.0f }, "ATTACCA!", Pal::Red, WHITE, 19);
+    }
     if (killCam > 0.0f) { float a = Clamp01(killCam * 2.0f); ui.TextOut("K.O.!", W * 0.5f, H * 0.5f - 60, 96, A(Pal::Gold, a), 3.0f); }
     if (training) {
         TrainHud();
@@ -1680,9 +1878,12 @@ void PallaGame::ScreenSettings() {
     static const char* thn[4] = { "Neon", "Lava", "Ghiaccio", "Foresta" }; const Color thc[4] = { Pal::Cyan, Pal::Orange, { 150, 220, 255, 255 }, Pal::Green };
     for (int i = 0; i < 4; i++) if (ui.Chip({ x + i * ((w - 24) / 4.0f + 8), y + 18, (w - 24) / 4.0f, 34 }, thn[i], thc[i], opt.theme == i, 14)) { opt.theme = i; ApplySettings(); WriteSettings(); }
     y += 74;
-    if (ui.Button({ x, y, w / 2 - 6, 46 }, opt.killcam ? "Rallenty sull'ultimo colpo: SÌ" : "Rallenty sull'ultimo colpo: NO", opt.killcam ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14.5f)) { opt.killcam = !opt.killcam; WriteSettings(); }
-    if (ui.Button({ x + w / 2 + 6, y, w / 2 - 6, 46 }, opt.vibration ? "Vibrazione: SÌ" : "Vibrazione: NO", opt.vibration ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14.5f)) { opt.vibration = !opt.vibration; WriteSettings(); if (opt.vibration) NativeVibrate(40); }
-    ui.Wrap("Il tema cambia colori di pavimento, muri e sfondo. Il rallenty mostra l'ultimo colpo con uno zoom prima di passare al round successivo. La vibrazione funziona solo su Android.", x, y + 62, w, 13, Pal::Dim);
+    if (ui.Button({ x, y, w / 2 - 6, 42 }, opt.killcam ? "Rallenty ultimo colpo: SÌ" : "Rallenty ultimo colpo: NO", opt.killcam ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14)) { opt.killcam = !opt.killcam; WriteSettings(); }
+    if (ui.Button({ x + w / 2 + 6, y, w / 2 - 6, 42 }, opt.vibration ? "Vibrazione: SÌ" : "Vibrazione: NO", opt.vibration ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14)) { opt.vibration = !opt.vibration; WriteSettings(); if (opt.vibration) NativeVibrate(40); }
+    y += 50;
+    if (ui.Button({ x, y, w / 2 - 6, 42 }, opt.musicOn ? "Musica di sottofondo: SÌ" : "Musica di sottofondo: NO", opt.musicOn ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14)) { opt.musicOn = !opt.musicOn; WriteSettings(); }
+    if (ui.Button({ x + w / 2 + 6, y, w / 2 - 6, 42 }, opt.freePick ? "Scelta palla: Scegli tu (tutte)" : "Scelta palla: 3 casuali", opt.freePick ? Color{ 34, 72, 128, 255 } : Pal::PanelHi, Pal::Text, 13.5f)) { opt.freePick = !opt.freePick; WriteSettings(); }
+    ui.Wrap("Attiva 'Scelta palla: Scegli tu' per scegliere liberamente qualsiasi palla prima di ogni round invece di 3 casuali.", x, y + 52, w, 12.5f, Pal::Dim);
 }
 
 
@@ -1947,4 +2148,103 @@ void PallaGame::SyntaxModal() {
         "  esplosione(danno=15, raggio=3)   |   cloni(quantita=2, danno=28)   |   ruba_abilita()";
     ui.Wrap(doc, r.x + 24, r.y + 56, r.width - 48, 13.5f, Pal::Text, true);
     if (ui.Button({ r.x + r.width - 184, r.y + r.height - 58, 160, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) syntaxOpen = false;
+}
+
+// ============================================================================
+//  Bluetooth PvP (Modal + Sincronizzazione Host-Client)
+// ============================================================================
+void PallaGame::BtSendInput(Vector2 mv, float aim, bool fire) {
+    static float t = 0; t += frameDt; if (t < 0.05f && !fire) return; t = 0;
+    char b[96]; std::snprintf(b, sizeof(b), "IN:%.2f:%.2f:%.2f:%d", mv.x, mv.y, aim, fire ? 1 : 0);
+    NativeBtSend(b);
+}
+
+void PallaGame::BtSendState() {
+    if (activeMatch.fighters.size() < 2) return;
+    const auto& f0 = activeMatch.fighters[0]; const auto& f1 = activeMatch.fighters[1];
+    char b[256];
+    std::snprintf(b, sizeof(b), "S:%.2f:%d:%d:%.2f:%.2f:%d:%.2f:%.2f:%.2f:%d:%.2f",
+        activeMatch.time, activeMatch.ended ? 1 : 0, activeMatch.winnerTeam,
+        f0.pos.x, f0.pos.y, f0.hp, f0.look, f1.pos.x, f1.pos.y, f1.hp, f1.look);
+    NativeBtSend(b);
+}
+
+void PallaGame::BtHandleNet(float dt) {
+    (void)dt;
+    std::string st = NativeBtStatus();
+    if (st.rfind("CONNECTED:", 0) != 0 && btActive) {
+        btActive = false; SetToast("Connessione Bluetooth persa"); Go(GameState::LOBBY); return;
+    }
+    std::string line;
+    while (NativeBtPoll(line)) {
+        if (line.rfind("ROUND:", 0) == 0 && !btIsHost) {
+            int md = 0, mut = 0; char eid[64] = "blade";
+            if (std::sscanf(line.c_str() + 6, "%d:%d:%63s", &md, &mut, eid) >= 2) {
+                mode = (GameMode)md; roundMut = mut; PrepareNextRound();
+            }
+        } else if (line.rfind("BALL:", 0) == 0) {
+            std::string id = line.substr(5);
+            if (btIsHost) { btClientBallId = id; btClientReady = true; if (btHostReady && selectedPrimary) { p2Ball = FindBallById(id); BeginAimPhase(); } }
+            else { btClientBallId = id; btHostReady = true; if (btClientReady && selectedPrimary) { p2Ball = FindBallById(id); BeginAimPhase(); } }
+        } else if (line.rfind("IN:", 0) == 0 && btIsHost && state == GameState::ARENA && activeMatch.fighters.size() > 1) {
+            float mx = 0, my = 0, ang = 0; int fr = 0;
+            if (std::sscanf(line.c_str() + 3, "%f:%f:%f:%d", &mx, &my, &ang, &fr) == 4) {
+                activeMatch.BrawlControl(1, { mx, my }, ang, fr != 0, &audio, soundOn);
+            }
+        } else if (line.rfind("S:", 0) == 0 && !btIsHost && state == GameState::ARENA && activeMatch.fighters.size() >= 2) {
+            float tm = 0, x0 = 0, y0 = 0, l0 = 0, x1 = 0, y1 = 0, l1 = 0; int en = 0, wn = -1, h0 = 100, h1 = 100;
+            if (std::sscanf(line.c_str() + 2, "%f:%d:%d:%f:%f:%d:%f:%f:%f:%d:%f",
+                &tm, &en, &wn, &x0, &y0, &h0, &l0, &x1, &y1, &h1, &l1) >= 11) {
+                activeMatch.time = tm;
+                activeMatch.fighters[0].pos = { x0, y0 }; activeMatch.fighters[0].hp = h0; activeMatch.fighters[0].look = l0;
+                activeMatch.fighters[1].pos = { x1, y1 }; activeMatch.fighters[1].hp = h1; activeMatch.fighters[1].look = l1;
+                if (en && !activeMatch.ended) { activeMatch.ended = true; activeMatch.winnerTeam = wn; }
+            }
+        }
+    }
+}
+
+void PallaGame::BtModal() {
+    ui.enabled = true;
+    DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 200 });
+    Rectangle r = { W * 0.5f - 320, std::max(12.0f, H * 0.5f - 245), 640, 490 };
+    ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Blue, 0.8f), 1.8f);
+    ui.Text("Battaglia Bluetooth PvP (2 Telefoni)", r.x + 24, r.y + 18, 22, Pal::Text, true);
+
+    if (!NativeBtAvailable()) {
+        ui.Wrap("Il multiplayer Bluetooth classico (RFCOMM) è attivo nella build Android tra 2 telefoni (es. due Galaxy).\nSu Windows usa il pulsante '2 GIOCATORI' nella Lobby per giocare in 2 sullo stesso PC!", r.x + 24, r.y + 70, r.width - 48, 16, Pal::Muted);
+        if (ui.Button({ r.x + r.width - 184, r.y + r.height - 62, 160, 46 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) btOpen = false;
+        return;
+    }
+
+    std::string st = NativeBtStatus(); bool conn = st.rfind("CONNECTED:", 0) == 0;
+    ui.Text(("Stato: " + st).c_str(), r.x + 24, r.y + 52, 15, conn ? Pal::Green : Pal::Cyan, true);
+    float y = r.y + 84;
+    if (ui.Button({ r.x + 24, y, 185, 42 }, "Ospita Partita (Host)", Pal::Green, { 6, 30, 18, 255 }, 14.5f)) { btIsHost = true; NativeBtHost(); }
+    if (ui.Button({ r.x + 218, y, 185, 42 }, "Rendi Visibile 120s", Pal::PanelHi, Pal::Gold, 14.5f)) NativeBtDiscoverable();
+    if (ui.Button({ r.x + 412, y, r.width - 436, 42 }, "Aggiorna Associati", Pal::PanelHi, Pal::Text, 14.5f)) {
+        btPaired.clear(); std::istringstream is(NativeBtPaired()); std::string l;
+        while (std::getline(is, l)) { size_t p = l.find('|'); if (p != std::string::npos) btPaired.push_back({ l.substr(0, p), l.substr(p + 1) }); }
+    }
+
+    Rectangle list = { r.x + 24, y + 54, r.width - 48, 210 };
+    ui.Panel(list, 12, { 12, 18, 34, 255 }, Pal::Border, 1.2f, false);
+    if (btPaired.empty()) ui.Wrap("Associa prima i due telefoni nelle Impostazioni Bluetooth di Android, poi tocca 'Aggiorna Associati' e scegli l'altro telefono per connetterti (oppure uno fa 'Ospita' e l'altro si connette).", list.x + 14, list.y + 14, list.width - 28, 14, Pal::Dim);
+    for (size_t i = 0; i < btPaired.size() && i < 4; i++) {
+        Rectangle dr = { list.x + 10, list.y + 10 + i * 48.0f, list.width - 20, 42 };
+        if (ui.Button(dr, ("Connetti a: " + btPaired[i].first + " (" + btPaired[i].second + ")").c_str(), Pal::PanelHi, Pal::Cyan, 14)) { btIsHost = false; NativeBtConnect(btPaired[i].second); }
+    }
+
+    float fy = r.y + r.height - 64;
+    if (conn) {
+        if (ui.Chip({ r.x + 24, fy - 46, 190, 34 }, mode == GameMode::MODE_BRAWL ? "Modo: Brawl Arena" : "Modo: 1v1 Classico", Pal::Purple, true, 14)) {
+            mode = (mode == GameMode::MODE_BRAWL) ? GameMode::MODE_1V1 : GameMode::MODE_BRAWL;
+        }
+        if (btIsHost && ui.Button({ r.x + 226, fy - 46, r.width - 250, 34 }, "AVVIA PARTITA BLUETOOTH!", Pal::Green, { 6, 30, 18, 255 }, 15)) {
+            btActive = true; btOpen = false; twoPlayer = false; StartNewMatch(); return;
+        }
+        if (!btIsHost) { btActive = true; ui.Text("Connesso! Attendi che l'Host avvii la partita...", r.x + 226, fy - 38, 14, Pal::Green, true); }
+    }
+    if (ui.Button({ r.x + 24, fy, 170, 46 }, "Disconnetti", { 120, 32, 48, 255 }, WHITE, 15)) { NativeBtDisconnect(); btActive = false; }
+    if (ui.Button({ r.x + r.width - 184, fy, 160, 46 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) btOpen = false;
 }
