@@ -44,7 +44,7 @@ set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_RPC OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(llama GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git GIT_TAG b5200 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(llama)
-target_link_libraries({target_name} PRIVATE llama android)
+target_link_libraries({target_name} llama android)
 """
 
 txt = "set(CMAKE_CXX_STANDARD 17)\nadd_link_options(-Wl,-z,max-page-size=16384)\n" + txt + "\nset_source_files_properties(" + " ".join(cpps) + " PROPERTIES COMPILE_OPTIONS -std=c++17)\n" + llama_cmake
