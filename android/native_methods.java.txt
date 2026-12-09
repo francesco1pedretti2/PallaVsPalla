@@ -41,7 +41,7 @@
         return pendingInputText;
     }
 
-    // Tutti i caratteri non ASCII diventano \uXXXX: cosi' il codice nativo (JNI) riceve sempre ASCII puro.
+    // Tutti i caratteri non ASCII diventano sequenze di escape: cosi' il codice nativo (JNI) riceve sempre ASCII puro.
     private static String asciiEscape(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         for (int i = 0; i < s.length(); i++) {
@@ -68,8 +68,9 @@
             conn.setRequestMethod(method);
             conn.setRequestProperty("x-goog-api-key", apiKey);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Connection", "close");
             conn.setConnectTimeout(15000);
-            conn.setReadTimeout(120000);
+            conn.setReadTimeout(90000);
             if (body != null && body.length() > 0) {
                 conn.setDoOutput(true);
                 java.io.OutputStream os = conn.getOutputStream();
@@ -89,7 +90,7 @@
             }
             return code + "\n" + asciiEscape(text);
         } catch (Exception e) {
-            return "0\n" + asciiEscape(String.valueOf(e));
+            return "0\n" + asciiEscape(e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             if (conn != null) conn.disconnect();
         }
@@ -125,8 +126,9 @@
             conn.setRequestProperty("x-goog-api-key", apiKey);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             conn.setRequestProperty("Accept-Encoding", "identity");
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(30000);
+            conn.setRequestProperty("Connection", "close");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
             conn.setDoOutput(true);
             java.io.OutputStream os = conn.getOutputStream();
             os.write(body.getBytes("UTF-8"));
@@ -154,7 +156,7 @@
             is.close();
             return code + "\n";
         } catch (Exception e) {
-            return "0\n" + asciiEscape(String.valueOf(e));
+            return "0\n" + asciiEscape(e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             if (conn != null) conn.disconnect();
         }
@@ -184,4 +186,109 @@
             }
         } catch (Exception e) { }
         return null;
+    }
+
+    // ===== Vibrazione =====
+    public void vibrateMs(final int ms) {
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            if (v != null) {
+                if (android.os.Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                else v.vibrate(ms);
+            }
+        } catch (Exception e) { }
+    }
+
+    // ===== Rete: stato, diagnostica =====
+    public boolean isOnline() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            android.net.Network n = cm.getActiveNetwork();
+            if (n == null) return false;
+            android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) { return true; }
+    }
+
+    public static String netDiag() {
+        StringBuilder sb = new StringBuilder();
+        String host = "generativelanguage.googleapis.com";
+        long t0 = System.currentTimeMillis();
+        try {
+            java.net.InetAddress[] a = java.net.InetAddress.getAllByName(host);
+            sb.append("DNS: ok (" + a.length + " indirizzi, " + (System.currentTimeMillis() - t0) + " ms)\n");
+        } catch (Exception e) {
+            sb.append("DNS: ERRORE " + e.getClass().getSimpleName() + " (il telefono non trova Gemini: rete assente o DNS privato)\n");
+            return sb.toString();
+        }
+        t0 = System.currentTimeMillis();
+        try {
+            java.net.URL url = new java.net.URL("https://" + host + "/v1beta/models?pageSize=1");
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) url.openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("Connection", "close");
+            int code = c.getResponseCode();
+            sb.append("HTTPS: ok (risposta " + code + " in " + (System.currentTimeMillis() - t0) + " ms)\n");
+            c.disconnect();
+        } catch (Exception e) {
+            sb.append("HTTPS: ERRORE " + e.getClass().getSimpleName() + ": " + e.getMessage() + "\n");
+        }
+        return sb.toString();
+    }
+
+    // ===== Notifiche e servizio: l'AI continua anche se esci, e ti avvisa quando ha finito =====
+    private static volatile boolean appForeground = true;
+    private boolean notifAsked = false;
+
+    private void ensureChannels() {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("palla_ai_done", "Palla pronta", android.app.NotificationManager.IMPORTANCE_HIGH));
+                nm.createNotificationChannel(new android.app.NotificationChannel("palla_ai_work", "Gemini al lavoro", android.app.NotificationManager.IMPORTANCE_LOW));
+            }
+        }
+    }
+
+    public void aiJobStarted() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    ensureChannels();
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked
+                        && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        notifAsked = true;
+                        requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 4712);
+                    }
+                    android.content.Intent i = new android.content.Intent(NativeLoader.this, AiKeepAliveService.class);
+                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                } catch (Exception e) { }
+            }
+        });
+    }
+
+    public void aiJobFinished(final String title, final String text) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    stopService(new android.content.Intent(NativeLoader.this, AiKeepAliveService.class));
+                    if (!appForeground && title != null && title.length() > 0) {
+                        ensureChannels();
+                        android.content.Intent li = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+                        if (li != null && nm != null) {
+                            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(NativeLoader.this, 0, li,
+                                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                            android.app.Notification.Builder b;
+                            if (android.os.Build.VERSION.SDK_INT >= 26) b = new android.app.Notification.Builder(NativeLoader.this, "palla_ai_done");
+                            else b = new android.app.Notification.Builder(NativeLoader.this);
+                            b.setContentTitle(title).setContentText(text).setSmallIcon(android.R.drawable.ic_dialog_info).setContentIntent(pi).setAutoCancel(true);
+                            nm.notify(4713, b.build());
+                        }
+                    }
+                } catch (Exception e) { }
+            }
+        });
     }

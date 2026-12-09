@@ -2,7 +2,7 @@
 """Prepara il progetto Raymob per Palla VS Palla 3D (eseguito da .github/workflows/build.yml).
 Uso: python3 android/patch_android.py android-build
 """
-import glob, os, shutil, sys
+import glob, os, re, shutil, sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else "android-build"
 cpp_dir = os.path.join(root, "app/src/main/cpp")
@@ -41,33 +41,55 @@ for l in open(p).read().splitlines():
         out.append(l)
 open(p, "w").write("\n".join(out) + "\n")
 
-# 4) permesso INTERNET
+# 4) NativeLoader.java: cerchiamo il file (serve il package per il servizio e per il manifest)
+loaders = glob.glob(os.path.join(root, "app/src/main/java/**/NativeLoader.java"), recursive=True)
+if not loaders:
+    print("ATTENZIONE: NativeLoader.java non trovato: tastiera, rete e notifiche non saranno disponibili", file=sys.stderr)
+    sys.exit(1)
+loader = loaders[0]
+src = open(loader).read()
+pkg_m = re.search(r"^package\s+([\w.]+)\s*;", src, re.M)
+pkg = pkg_m.group(1) if pkg_m else ""
+service_name = (pkg + "." if pkg else ".") + "AiKeepAliveService"
+
+# 5) manifest: permessi + servizio in primo piano
 p = os.path.join(root, "app/src/main/AndroidManifest.xml")
 m = open(p).read()
-if "android.permission.INTERNET" not in m:
-    m = m.replace("<application", '    <uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
-    open(p, "w").write(m)
+for perm in ("INTERNET", "VIBRATE", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC"):
+    if "android.permission." + perm not in m:
+        m = m.replace("<application", '    <uses-permission android:name="android.permission.' + perm + '" />\n    <application', 1)
+if "enableOnBackInvokedCallback" not in m:   # il tasto Indietro resta quello classico (il gioco lo gestisce da solo)
+    m = m.replace("<application", '<application android:enableOnBackInvokedCallback="false"', 1)
+if "AiKeepAliveService" not in m:
+    m = m.replace("</application>", '    <service android:name="' + service_name + '" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>', 1)
+open(p, "w").write(m)
 
-# 5) NativeLoader.java: notch/fullscreen + tastiera nativa + HTTP
+# 6) NativeLoader.java: notch/fullscreen + tastiera nativa + rete + notifiche
 methods = open("android/native_methods.java.txt").read()
+service_tpl = open("android/AiKeepAliveService.java.txt").read()
 hook = "super.onCreate(savedInstanceState);"
 cutout = ("\n        if (android.os.Build.VERSION.SDK_INT >= 28) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); "
           "lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); }")
-found = False
-for p in glob.glob(os.path.join(root, "app/src/main/java/**/NativeLoader.java"), recursive=True):
-    found = True
-    txt = open(p).read()
-    if hook in txt and "LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES" not in txt:
-        txt = txt.replace(hook, hook + cutout, 1)
+txt = src
+if hook in txt and "LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES" not in txt:
+    txt = txt.replace(hook, hook + cutout, 1)
+if "callHttp" not in txt:
+    extra = ""
+    # stato primo piano/sfondo: serve a decidere se mostrare la notifica "palla pronta"
+    if re.search(r"void\s+onResume\s*\(", txt):
+        txt = re.sub(r"(void\s+onResume\s*\(\s*\)\s*\{)", r"\1\n        appForeground = true;", txt, count=1)
+    else:
+        extra += "\n    @Override protected void onResume() { super.onResume(); appForeground = true; }\n"
+    if re.search(r"void\s+onPause\s*\(", txt):
+        txt = re.sub(r"(void\s+onPause\s*\(\s*\)\s*\{)", r"\1\n        appForeground = false;", txt, count=1)
+    else:
+        extra += "\n    @Override protected void onPause() { super.onPause(); appForeground = false; }\n"
     idx = txt.rfind("}")
-    if idx != -1 and "callHttp" not in txt:
-        txt = txt[:idx] + methods + "\n}\n"
-    open(p, "w").write(txt)
-if not found:
-    print("ATTENZIONE: NativeLoader.java non trovato: tastiera e HTTP non saranno disponibili", file=sys.stderr)
-    sys.exit(1)
+    txt = txt[:idx] + methods + extra + "\n}\n"
+open(loader, "w").write(txt)
+open(os.path.join(os.path.dirname(loader), "AiKeepAliveService.java"), "w").write(service_tpl.replace("__PACKAGE__", pkg) if pkg else service_tpl.replace("package __PACKAGE__;\n", ""))
 
-# 6) utility Kotlin
+# 7) utility Kotlin
 dst = os.path.join(root, "app/src/main/java/com/pallavspalla/game")
 os.makedirs(dst, exist_ok=True)
 shutil.copy("android/GameUtils.kt", dst)

@@ -8,6 +8,7 @@
 #include <ctime>
 #include <cctype>
 #include <fstream>
+#include <functional>
 #include <sstream>
 
 #define SND(id) Audio_Play(&audio, id, soundOn)
@@ -29,6 +30,22 @@ static void ClipSet(const std::string& s) {
 #endif
 }
 
+static Rarity SuggestRarity(float wr) {   // soglie misurate sulle 48 palle originali (proporzioni 9/9/9/9/7/5)
+    static const float cut[5] = { 0.425f, 0.475f, 0.525f, 0.575f, 0.625f }; int r = 0; while (r < 5 && wr >= cut[r]) r++; return (Rarity)r;
+}
+static char TierLetter(float wr) { return wr >= 0.65f ? 'S' : (wr >= 0.57f ? 'A' : (wr >= 0.50f ? 'B' : (wr >= 0.43f ? 'C' : 'D'))); }
+static Color TierColor(char t) { switch (t) { case 'S': return Pal::Gold; case 'A': return Pal::Green; case 'B': return Pal::Cyan; case 'C': return Pal::Orange; default: return Pal::Red; } }
+
+
+static const char* kMutName[8] = { "Nessuno", "Lento", "Giganti", "Ostacoli", "Danno x2", "Vita 1/2", "Veloce", "Caos" };
+static const char* kMutTip[8] = { "Partita normale", "Il tempo scorre al 60%: tutto più lento", "Tutte le palle diventano giganti", "Pilastri nell'arena: rimbalzi imprevedibili", "Ogni colpo fa il doppio del danno", "Tutti partono con metà vita", "Tutte le palle sono 1,5 volte più veloci", "Un mutatore casuale a ogni round" };
+
+static std::mutex g_diagMx; static std::string g_diagText; static std::atomic<bool> g_diagBusy{false};
+static void StartDiag() {
+    if (g_diagBusy.exchange(true)) return; { std::lock_guard<std::mutex> lk(g_diagMx); g_diagText.clear(); }
+    std::thread([]() { std::string r; try { r = NativeNetDiagnose(); } catch (...) { r = "Errore interno nel test."; } { std::lock_guard<std::mutex> lk(g_diagMx); g_diagText = r; } g_diagBusy.store(false); }).detach();
+}
+
 static float Clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
 static Color A(Color c, float a) { return Fade2(c, a); }
 
@@ -48,8 +65,15 @@ void PallaGame::Warmup() {
     if (aiWarmed || geminiApiKey.empty()) return; aiWarmed = true; std::string k = geminiApiKey;
     std::thread([k]() { try { GeminiCheckKey(k); } catch (...) {} }).detach();
 }
-void PallaGame::LoadSave() { std::ifstream f(saveFile); if (!f.is_open()) return; std::string l; if (std::getline(f, l)) { std::istringstream iss(l); iss >> save.wins >> save.streak >> save.rp >> save.level >> save.xp; } if (save.level < 1) save.level = 1; }
-void PallaGame::WriteSave() const { std::ofstream f(saveFile); if (!f.is_open()) return; f << save.wins << " " << save.streak << " " << save.rp << " " << save.level << " " << save.xp << "\n"; }
+void PallaGame::LoadSettings() {
+    std::ifstream f(settingsFile); if (!f.is_open()) return; float v = 1.0f; int fps = 60, vib = 1, kc = 1, th = 0, snd = 1;
+    if (f >> v >> fps >> vib >> kc >> th >> snd) { opt.volume = std::max(0.0f, std::min(1.0f, v)); opt.fps = (fps == 30 || fps == 120) ? fps : 60; opt.vibration = vib != 0; opt.killcam = kc != 0; opt.theme = std::max(0, std::min(3, th)); soundOn = snd != 0; }
+}
+void PallaGame::WriteSettings() const { std::ofstream f(settingsFile); if (f.is_open()) f << opt.volume << " " << opt.fps << " " << (opt.vibration ? 1 : 0) << " " << (opt.killcam ? 1 : 0) << " " << opt.theme << " " << (soundOn ? 1 : 0) << "\n"; }
+void PallaGame::ApplySettings() { SetMasterVolume(opt.volume); SetTargetFPS(opt.fps); SetArenaTheme(opt.theme); }
+
+void PallaGame::LoadSave() { std::ifstream f(saveFile); if (!f.is_open()) return; std::string l; if (std::getline(f, l)) { std::istringstream iss(l); iss >> save.wins >> save.streak >> save.rp >> save.level >> save.xp >> save.bestWave; } if (save.level < 1) save.level = 1; }
+void PallaGame::WriteSave() const { std::ofstream f(saveFile); if (!f.is_open()) return; f << save.wins << " " << save.streak << " " << save.rp << " " << save.level << " " << save.xp << " " << save.bestWave << "\n"; }
 void PallaGame::SetToast(const std::string& msg) { toastMsg = msg; toastTimer = 3.0f; }
 
 // Testo "formato AI" di una palla: serve a Gemini (palla attuale), al salvataggio e alla descrizione mostrata in elenco.
@@ -60,13 +84,19 @@ static std::string ScriptText(const BallDef& d) {
     std::string rn = RarityName(d.rarity); for (char& c : rn) c = (char)std::toupper((unsigned char)c);
     t += "RARITY: " + rn + "\n";
     std::snprintf(b, sizeof(b), "HP: %d\nDMG: %d\nSPEED: %.2f\nSIZE: %.2f\nCOLOR: %d,%d,%d\n", d.hp, d.dmg, d.speedMult, d.baseRadius, (int)d.color.r, (int)d.color.g, (int)d.color.b);
-    t += b; t += "STYLE: " + d.visualStyle + "\n"; t += RulesToText(d.scriptRules);
+    t += b; t += "STYLE: " + d.visualStyle + "\n";
+    if (std::fabs(d.power - 1.0f) > 0.005f) { std::snprintf(b, sizeof(b), "POWER: %.2f\n", d.power); t += b; }
+    if (d.regen > 0) { std::snprintf(b, sizeof(b), "REGEN: %.0f\n", d.regen); t += b; }
+    if (d.shield > 0) t += "SHIELD: " + std::to_string(d.shield) + "\n";
+    if (d.reflect > 0) t += "REFLECT: " + std::to_string(d.reflect) + "\n";
+    if (d.lifesteal > 0) { std::snprintf(b, sizeof(b), "LIFESTEAL: %.0f\n", d.lifesteal); t += b; }
+    t += RulesToText(d.scriptRules);
     return t;
 }
 
 static void WriteBallBlock(std::ostream& f, const BallDef& b) {
     f << b.id << " " << (int)b.rarity << " " << (int)b.color.r << " " << (int)b.color.g << " " << (int)b.color.b
-      << " " << b.hp << " " << b.dmg << " " << b.speedMult << " " << b.baseRadius << " " << (b.visualStyle.empty() ? "none" : b.visualStyle) << " " << b.scriptRules.size() << " " << (b.abilityId.empty() ? "-" : b.abilityId) << "\n";
+      << " " << b.hp << " " << b.dmg << " " << b.speedMult << " " << b.baseRadius << " " << (b.visualStyle.empty() ? "none" : b.visualStyle) << " " << b.scriptRules.size() << " " << (b.abilityId.empty() ? "-" : b.abilityId) << " " << b.regen << " " << b.shield << " " << b.reflect << " " << b.lifesteal << " " << b.power << "\n";
     std::string nm = b.name; for (char& c : nm) if (c == '\n' || c == '\r') c = ' ';
     std::string enc; { std::istringstream is(b.customPrompt); std::string l; while (std::getline(is, l)) { while (!l.empty() && l.back() == '\r') l.pop_back(); enc += l + "\x01"; } }
     f << nm << "\n" << enc << "\n" << SerializeScriptRules(b.scriptRules);
@@ -75,8 +105,9 @@ static bool ReadBallBlock(std::istream& f, BallDef& b) {
     int rar = 5, r = 34, g = 211, bl = 238, rc = 0; std::string hdr; if (!std::getline(f, hdr)) return false;
     std::istringstream iss(hdr); iss >> b.id >> rar >> r >> g >> bl >> b.hp >> b.dmg >> b.speedMult >> b.baseRadius >> b.visualStyle >> rc;
     std::string ab; if (iss >> ab && ab != "-") b.abilityId = ab;   // vecchi file: nessuna abilita'
+    { float rg = 0, ls = 0, pw = 1.0f; int sh = 0, rf = 0; if (iss >> rg >> sh >> rf >> ls) { b.regen = rg; b.shield = sh; b.reflect = rf; b.lifesteal = ls; if (iss >> pw) b.power = std::max(0.2f, std::min(4.0f, pw)); } }
     if (b.id.empty()) return false;
-    b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
+    b.hp = std::max(100, std::min(500, b.hp)); b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
     std::getline(f, b.name); std::getline(f, b.customPrompt); for (char& c : b.customPrompt) if (c == '\x01') c = '\n';
     std::string block; for (int k = 0; k < rc; k++) { std::string rl; if (!std::getline(f, rl)) break; block += rl + "\n"; }
     b.scriptRules = DeserializeScriptRules(block);
@@ -106,7 +137,7 @@ void PallaGame::LoadEdits() {
         BallDef e; if (!ReadBallBlock(f, e)) break;
         for (auto& b : GetBallCatalog()) if (!b.isCustom && b.id == e.id) {
             b.name = e.name; b.rarity = e.rarity; b.color = e.color; b.hp = e.hp; b.dmg = e.dmg; b.speedMult = e.speedMult; b.baseRadius = e.baseRadius;
-            b.visualStyle = e.visualStyle; b.scriptRules = e.scriptRules; if (!e.desc.empty()) b.desc = e.desc; editedIds.insert(b.id);
+            b.visualStyle = e.visualStyle; b.scriptRules = e.scriptRules; b.regen = e.regen; b.shield = e.shield; b.reflect = e.reflect; b.lifesteal = e.lifesteal; b.power = e.power; if (!e.desc.empty()) b.desc = e.desc; editedIds.insert(b.id);
         }
     }
 }
@@ -121,19 +152,25 @@ void PallaGame::WriteEdits() const {
 //  Init / sprite
 // ============================================================================
 void PallaGame::Init(const std::string& dataDir) {
-    saveFile = dataDir + "palla_vs_palla_save.txt"; customFile = dataDir + "palla_vs_palla_custom.txt"; keyFile = dataDir + "palla_gemini_key.txt"; editsFile = dataDir + "palla_vs_palla_edits.txt";
+    saveFile = dataDir + "palla_vs_palla_save.txt"; customFile = dataDir + "palla_vs_palla_custom.txt"; keyFile = dataDir + "palla_gemini_key.txt"; editsFile = dataDir + "palla_vs_palla_edits.txt"; settingsFile = dataDir + "palla_vs_palla_settings.txt";
     audio = Audio_Init(); ui.Init(); GfxInit();
     previewTex = LoadRenderTexture(640, 480); SetTextureFilter(previewTex.texture, TEXTURE_FILTER_BILINEAR);
     trainDummy.id = "__dummy"; trainDummy.name = "Sacco 1000 HP"; trainDummy.isDummy = true; trainDummy.frozen = true; trainDummy.hp = 1000; trainDummy.dmg = 0; trainDummy.speedMult = 0.0f;
     trainDummy.baseRadius = 1.4f; trainDummy.color = { 148, 163, 184, 255 }; trainDummy.rarity = Rarity::Raro; trainDummy.visualStyle = "none"; trainDummy.desc = "Bersaglio fermo per provare le palle.";
+    { ParsedBallScript ps = ParseAIScript("NAME: Titano\nHP: 900\nDMG: 16\nSPEED: 0.8\nSIZE: 1.9\nRARITY: ULTRA\nCOLOR: 190,40,70\nSTYLE: none\nSHIELD: 150\nREGEN: 2\n"
+          "RULE: trig=EVERY act=SHOCKWAVE int=\"6\" rad=\"4\" amt=\"16\"\nRULE: trig=EVERY act=PROJ int=\"2.4\" cnt=\"9\" ang=\"angle\" spd=\"9\" amt=\"7\" rad=\"0.3\"\n"
+          "RULE: trig=EVERY act=PROJ int=\"3.6\" cnt=\"9\" ang=\"angle+1.5\" spd=\"8\" amt=\"7\" rad=\"0.3\"\nRULE: trig=EVERY act=SPAWN_MINION int=\"14\" cnt=\"2\" amt=\"35\"\n"
+          "RULE: trig=WHEN act=ADD_STAT cond=\"hppct<50\" str=\"speed\" amt=\"0.25\" once=\"1\"\nRULE: trig=WHEN act=BLACK_HOLE cond=\"hppct<30\" x=\"ex\" y=\"ey\" dur=\"4\" rad=\"3\" amt=\"5\" spd=\"14\" once=\"1\"\n");
+      bossDef.id = "__boss"; bossDef.name = "Titano"; bossDef.hp = ps.hp; bossDef.dmg = ps.dmg; bossDef.speedMult = ps.speed; bossDef.baseRadius = ps.size; bossDef.rarity = ps.rarity; bossDef.color = ps.color;
+      bossDef.visualStyle = ps.style; bossDef.shield = ps.shield; bossDef.regen = ps.regen; bossDef.scriptRules = ps.rules; bossDef.desc = "Il boss: onde d'urto, raffiche e cloni. Battilo prima di perdere i tuoi 3 cuori."; }
     for (const auto& b : GetBallCatalog()) originals[b.id] = b;     // copia di fabbrica (per "Ripristina originale")
-    LoadKey(); LoadCustomBalls(); LoadEdits(); LoadSave(); modalKey = geminiApiKey; Warmup();
+    LoadKey(); LoadCustomBalls(); LoadEdits(); LoadSave(); LoadSettings(); ApplySettings(); modalKey = geminiApiKey; Warmup();
     const auto& db = GetBallCatalog();
     demoMatch.Init({ { &db[0], nullptr } }, { { &db[1], nullptr } }, true, false, 0.4f, 0, 0, 1.0f, 0.0f);
     for (const auto& b : db) BuildSprite(&b);
 }
 void PallaGame::Shutdown() {
-    AiCancel(); if (aiThread.joinable()) aiThread.join();
+    StopRate(); AiCancel(); if (aiThread.joinable()) aiThread.join();
     for (auto& kv : sprites) UnloadRenderTexture(kv.second);
     sprites.clear(); if (previewTex.id > 0) UnloadRenderTexture(previewTex);
     ui.Unload(); Audio_Unload(&audio);
@@ -151,45 +188,105 @@ Camera3D PallaGame::ArenaCam(float shake) const { return MakeArenaCamera(shake);
 // ============================================================================
 //  Flusso partita
 // ============================================================================
-void PallaGame::Go(GameState s) { state = s; SND(SFX_CLICK); }
+void PallaGame::Go(GameState s) { state = s; killCam = 0; killCamPlayed = false; SND(SFX_CLICK); }
 void PallaGame::RollDraftThree() {
     std::vector<const BallDef*> all; for (const auto& b : GetBallCatalog()) if (!b.deleted) all.push_back(&b);
     for (size_t i = all.size(); i > 1; i--) std::swap(all[i - 1], all[rand() % i]);
     draftChoices.assign(all.begin(), all.begin() + std::min<size_t>(3, all.size()));
 }
-void PallaGame::StartNewMatch() { allyHearts = 3; enemyHearts = 3; roundNum = 1; upgHp = 0; upgDmg = 0; upgSpd = 1.0f; upgRegen = 0.0f; PrepareNextRound(); }
+void PallaGame::StartNewMatch() {
+    allyHearts = 3; enemyHearts = (mode == GameMode::MODE_BOSS) ? 1 : 3; roundNum = 1; survWave = 1; survCarry = 0; pickingP2 = false; if (mode != GameMode::MODE_1V1) twoPlayer = false;
+    upgHp = 0; upgDmg = 0; upgSpd = 1.0f; upgRegen = 0.0f; PrepareNextRound();
+}
+void PallaGame::StartTwoPlayer() { mode = GameMode::MODE_1V1; twoPlayer = true; StartNewMatch(); }
+
 void PallaGame::PrepareNextRound() {
-    selectedPrimary = nullptr; selectedSecondary = nullptr; pickingSecondFusion = false; rpsPlayer = -1; rpsEnemy = -1; rpsOutcome = 0; rpsShowTimer = 0;
+    selectedPrimary = nullptr; selectedSecondary = nullptr; pickingSecondFusion = false; rpsPlayer = -1; rpsEnemy = -1; rpsOutcome = 0; rpsShowTimer = 0; pickingP2 = false; aimPlayer = 1;
     const auto& db = GetBallCatalog(); auto pickE = [&]() -> const BallDef* { size_t i = rand() % db.size(); while (db[i].deleted) i = (i + 1) % db.size(); return &db[i]; };
     roundEnemies.clear();
     if (mode == GameMode::MODE_2V2) { roundEnemies.push_back({ pickE(), nullptr }); roundEnemies.push_back({ pickE(), nullptr }); roundAlly = pickE(); }
     else if (mode == GameMode::MODE_FUSION) { roundEnemies.push_back({ pickE(), pickE() }); roundAlly = nullptr; }
     else { roundEnemies.push_back({ pickE(), nullptr }); roundAlly = nullptr; }
+    if (mode == GameMode::MODE_BOSS) { roundEnemies.clear(); roundEnemies.push_back({ &bossDef, nullptr }); roundAlly = nullptr; }
+    if (mode == GameMode::MODE_SURVIVAL) { MakeWaveEnemies(); roundAlly = nullptr; }
+    roundMut = (mutator == 7) ? 1 + rand() % 6 : mutator;
     RollDraftThree(); state = (mode == GameMode::MODE_RPS) ? GameState::RPS : GameState::DRAFT; SND(SFX_CLICK);
 }
+
+// ---------------- mutatori e modalita' speciali ----------------
+void PallaGame::ApplyMutator(ArenaMatch& m, int mut) {
+    switch (mut) {
+        case 1: m.timeMul = 0.6f; break;
+        case 2: for (auto& f : m.fighters) f.r *= 1.45f; break;
+        case 3: { static const float px[5] = { -3.3f, 3.3f, -3.3f, 3.3f, 0.0f }, py[5] = { -3.0f, -3.0f, 3.0f, 3.0f, 0.0f };
+                  for (int i = 0; i < 5; i++) { float sz = (i == 4) ? 1.8f : 1.4f; m.tempWalls.push_back({ -1, { px[i] - sz * 0.5f, py[i] - sz * 0.5f, sz, sz }, 1e9f, true, { 96, 116, 170, 255 } }); } break; }
+        case 4: m.dmgMul = 2.0f; break;
+        case 5: for (auto& f : m.fighters) { f.maxHp = std::max(1, f.maxHp / 2); f.hp = std::min(f.hp, f.maxHp); } break;
+        case 6: for (auto& f : m.fighters) { f.speedMult *= 1.5f; f.vel.x *= 1.5f; f.vel.y *= 1.5f; } break;
+        default: break;
+    }
+}
+
+void PallaGame::SetupMatchExtras(ArenaMatch& m, bool launching) {
+    ApplyMutator(m, roundMut);
+    if (mode == GameMode::MODE_SURVIVAL) {   // ondate sempre piu' forti; la vita si porta dietro da un'ondata all'altra
+        float hpMul = 1.0f + 0.15f * (float)(survWave - 1); int bonus = (survWave - 1) / 2;
+        for (auto& f : m.fighters) if (f.team == 1) { f.maxHp = (int)((float)f.maxHp * hpMul); f.hp = f.maxHp; f.bonusDmg += bonus; }
+        if (survCarry > 0 && !m.fighters.empty()) m.fighters[0].hp = std::max(1, std::min(m.fighters[0].maxHp, survCarry));
+    }
+    if (twoPlayer && m.fighters.size() > 1) {   // il giocatore 2 ha scelto la sua direzione
+        Fighter& f = m.fighters[1]; float sp = std::max(8.0f, std::hypot(f.vel.x, f.vel.y)); f.look = aimAngle2;
+        if (launching) f.vel = { cosf(aimAngle2) * sp, sinf(aimAngle2) * sp };
+    }
+}
+
+void PallaGame::MakeWaveEnemies() {
+    const auto& db = GetBallCatalog(); int cnt = std::min(3, 1 + (survWave - 1) / 3); roundEnemies.clear();
+    for (int i = 0; i < cnt; i++) { size_t k = rand() % db.size(); while (db[k].deleted) k = (k + 1) % db.size(); roundEnemies.push_back({ &db[k], nullptr }); }
+}
+
+void PallaGame::StartSurvivalWave() {
+    MakeWaveEnemies(); roundMut = (mutator == 7) ? 1 + rand() % 6 : mutator; BeginAimPhase(); LaunchRound();
+}
+
 void PallaGame::BeginAimPhase() {
-    aimAngle = 0.0f; aimTimer = 8.0f;
+    aimAngle = 0.0f; aimAngle2 = 3.14159f; aimPlayer = 1; aimTimer = 8.0f;
     std::vector<std::pair<const BallDef*, const BallDef*>> allies = { { selectedPrimary, selectedSecondary } };
     if (roundAlly) allies.push_back({ roundAlly, nullptr });
     activeMatch.Init(allies, roundEnemies, false, mode == GameMode::MODE_RANKED, aimAngle, upgHp + (rpsOutcome == 1 ? 25 : 0), upgDmg + (rpsOutcome == 1 ? 2 : 0), upgSpd, upgRegen);
+    SetupMatchExtras(activeMatch, false);
     state = GameState::AIM;
 }
 void PallaGame::LaunchRound() {
     std::vector<std::pair<const BallDef*, const BallDef*>> allies = { { selectedPrimary, selectedSecondary } };
     if (roundAlly) allies.push_back({ roundAlly, nullptr });
     activeMatch.Init(allies, roundEnemies, false, mode == GameMode::MODE_RANKED, aimAngle, upgHp + (rpsOutcome == 1 ? 25 : 0), upgDmg + (rpsOutcome == 1 ? 2 : 0), upgSpd, upgRegen);
-    state = GameState::ARENA;
+    SetupMatchExtras(activeMatch, true);
+    killCam = 0; killCamPlayed = false; state = GameState::ARENA;
 }
 void PallaGame::OnRoundEnded() {
     if (training) { OnTrainRoundEnded(); return; }
-    lastRoundWinner = activeMatch.winnerTeam; if (lastRoundWinner == 0) enemyHearts--; else allyHearts--;
+    lastRoundWinner = activeMatch.winnerTeam;
+    if (mode == GameMode::MODE_SURVIVAL) {   // sopravvivenza: una sola vita, ondate infinite
+        if (lastRoundWinner == 0) {
+            int hp = activeMatch.fighters.empty() ? 1 : std::max(1, activeMatch.fighters[0].hp), mx = activeMatch.fighters.empty() ? 1 : activeMatch.fighters[0].maxHp;
+            survCarry = std::min(mx, hp + (int)((float)mx * 0.25f)); survWave++; save.bestWave = std::max(save.bestWave, survWave - 1); WriteSave();
+            roundBannerTimer = 1.7f; state = GameState::ROUND_END; SND(SFX_WIN);
+        } else FinishMatch(false);
+        return;
+    }
+    if (lastRoundWinner == 0) enemyHearts--; else allyHearts--;
     if (allyHearts <= 0 || enemyHearts <= 0) FinishMatch(enemyHearts <= 0);
     else { roundNum++; roundBannerTimer = 1.7f; state = GameState::ROUND_END; SND(lastRoundWinner == 0 ? SFX_WIN : SFX_KO); }
 }
 void PallaGame::FinishMatch(bool won) {
+    if (twoPlayer) { resultInfo = { won, 0, 0, false, activeMatch.time }; SND(SFX_WIN); if (opt.vibration) NativeVibrate(90); state = GameState::RESULT; return; }   // sfida tra amici: niente XP
     int xp = won ? 100 : 50, rpD = 0;
+    if (mode == GameMode::MODE_BOSS) xp = won ? 250 : 60;
+    if (mode == GameMode::MODE_SURVIVAL) { xp = 30 + 20 * std::max(0, survWave - 1); won = false; }
     if (won) { save.wins++; save.streak++; if (mode == GameMode::MODE_RANKED) rpD = 30; SND(SFX_WIN); }
     else { save.streak = 0; if (mode == GameMode::MODE_RANKED) rpD = -15; SND(SFX_KO); }
+    if (opt.vibration) NativeVibrate(won ? 90 : 160);
     save.rp = std::max(0, save.rp + rpD); save.xp += xp; bool lvlUp = false;
     while (save.xp >= save.level * 100) { save.xp -= save.level * 100; save.level++; lvlUp = true; }
     WriteSave(); resultInfo = { won, xp, rpD, lvlUp, activeMatch.time }; state = GameState::RESULT;
@@ -199,6 +296,7 @@ void PallaGame::FinishMatch(bool won) {
 //  Studio AI: thread, risposte, salvataggio palla
 // ============================================================================
 void PallaGame::OpenAiChatStudio() {
+    if (!aiEditMode && (AiBusyHere() || aiUnseen)) { aiUnseen = false; state = GameState::AI_CHAT; SND(SFX_CLICK); return; }   // torni alla chat in corso, non ne inizia una nuova
     draftCustom = BallDef{}; draftCustom.name = "Nuova Palla"; draftCustom.rarity = Rarity::Epico; draftCustom.color = { 34, 211, 238, 255 };
     draftCustom.hp = 120; draftCustom.dmg = 8; draftCustom.speedMult = 1.0f; draftCustom.baseRadius = 1.15f; draftCustom.visualStyle = "none"; draftCustom.isCustom = true;
     chatHistory.clear();
@@ -212,16 +310,25 @@ void PallaGame::StartAiJob(AiJob kind, const std::string& hiddenTurn) {
     if (aiBusy.load()) return;
     if (aiThread.joinable()) aiThread.join();
     aiBusy.store(true); aiBusyTime = 0.0f; liveActive = false; liveChat.clear(); liveSeen.clear(); liveDraft = draftCustom; liveTimer = 0.0f;
-    unsigned sid = aiJobId; aiRunSid.store(sid);
+    unsigned sid = aiJobId; aiRunSid.store(sid); aiRunKind.store((int)kind);
     AiBeginRequest();   // STOP e testo parziale azzerati qui, non nel thread
     std::string key = (kind == AiJob::VERIFY) ? modalKey : geminiApiKey, cur = draftCustom.customPrompt;
     if (aiEditMode && editBuiltin && kind == AiJob::CHAT) cur += "\nNOTA: questa e' una palla del gioco con un'abilita integrata che NON puoi cambiare ne rimuovere. Puoi modificare statistiche e aspetto e AGGIUNGERE regole extra; se l'utente non chiede abilita nuove, non scrivere righe RULE.\n";
     std::vector<ChatTurn> hist = chatHistory;
     if (!hiddenTurn.empty()) { ChatTurn h; h.isUser = true; h.text = hiddenTurn; hist.push_back(h); }   // richiesta di correzione: Gemini la vede, tu no
+    if (kind == AiJob::CHAT) NativeAiJobStarted();   // Android: servizio in primo piano, l'AI continua anche se esci
     aiThread = std::thread([this, kind, key, hist, cur, sid]() {
         AiResult r;
         try { r = (kind == AiJob::VERIFY) ? GeminiCheckKey(key) : GeminiGenerate(key, hist, cur); }
         catch (...) { r.ok = false; r.error = "Errore interno del client AI."; }
+        if (kind == AiJob::CHAT) {   // notifica "palla pronta" se l'app e' in secondo piano (decide Java); formato sbagliato = nessuna notifica, riprova da sola
+            std::string title, text;
+            if (!r.cancelled) {
+                if (r.ok) { ParsedBallScript ps = ParseAIScript(r.text); if (ps.ok) { title = "Palla pronta: " + (ps.name.empty() ? std::string("nuova palla") : ps.name); text = "Tocca per aprire Palla VS Palla"; } }
+                else { title = "Gemini: errore"; text = r.error.substr(0, 110); }
+            }
+            NativeAiJobFinished(title, text);
+        }
         { std::lock_guard<std::mutex> lk(aiMutex); aiResult = r; aiJobKind = kind; aiResultSid = sid; aiReplyReady = true; }
         aiBusy.store(false);
     });
@@ -262,6 +369,10 @@ void PallaGame::ApplyLiveText(const std::string& text) {
     if (HasKeyLine(done, "SIZE")) { liveDraft.baseRadius = ps.size; any = true; }
     if (HasKeyLine(done, "COLOR")) { liveDraft.color = ps.color; any = true; }
     if (HasKeyLine(done, "STYLE")) { liveDraft.visualStyle = ps.style; any = true; }
+    if (HasKeyLine(done, "REGEN")) liveDraft.regen = ps.regen;
+    if (HasKeyLine(done, "SHIELD")) liveDraft.shield = ps.shield;
+    if (HasKeyLine(done, "REFLECT")) liveDraft.reflect = ps.reflect;
+    if (HasKeyLine(done, "LIFESTEAL")) liveDraft.lifesteal = ps.lifesteal;
     if (!ps.rules.empty()) { liveDraft.scriptRules = ps.rules; any = true; }
     if (any) liveActive = true;
 }
@@ -277,6 +388,7 @@ void PallaGame::HandleAiResult(const AiResult& r, AiJob kind) {
     if (r.cancelled) { SetToast("Richiesta annullata"); return; }
     if (!r.ok) {
         ChatTurn e; e.isUser = false; e.isError = true; e.text = r.error; chatHistory.push_back(e); chatStick = true; SND(SFX_KO);
+        if (state != GameState::AI_CHAT) { aiUnseen = true; SetToast("Gemini: " + r.error.substr(0, 90)); }
         if (r.keyProblem) { keyModal = true; modalKey = geminiApiKey; modalError = r.error; modalOffer = false; }
         return;
     }
@@ -293,10 +405,12 @@ void PallaGame::HandleAiResult(const AiResult& r, AiJob kind) {
     if (!ps.name.empty()) draftCustom.name = ps.name;
     draftCustom.rarity = ps.rarity; draftCustom.hp = ps.hp; draftCustom.dmg = ps.dmg; draftCustom.speedMult = ps.speed; draftCustom.baseRadius = ps.size;
     draftCustom.color = ps.color; draftCustom.visualStyle = ps.style; draftCustom.scriptRules = ps.rules; draftCustom.isCustom = true; draftCustom.customPrompt = r.text;
+    draftCustom.regen = ps.regen; draftCustom.shield = ps.shield; draftCustom.reflect = ps.reflect; draftCustom.lifesteal = ps.lifesteal;
     std::string say = ps.chatMsg.empty() ? ("Creata '" + draftCustom.name + "' con " + std::to_string(ps.rules.size()) + " regole!") : ps.chatMsg;
     draftCustom.desc = say;
     if (!ps.warnings.empty()) { say += "  [Attenzione: " + std::to_string(ps.warnings.size()) + " regola/e ignorata/e: " + ps.warnings[0] + ". Chiedimi di correggere.]"; }
     ChatTurn m; m.isUser = false; m.text = r.text; m.shown = say; chatHistory.push_back(m); chatStick = true; SND(SFX_WIN);
+    if (state != GameState::AI_CHAT) { aiUnseen = true; SetToast("Palla pronta: " + draftCustom.name + " - riapri l'AI Studio dal pulsante +"); }
 }
 
 void PallaGame::SaveCustomBall(bool testImmediately) {
@@ -330,12 +444,14 @@ void PallaGame::AppendTyped(std::string& t, size_t maxLen, bool singleLine) {
 //  Logica per frame
 // ============================================================================
 void PallaGame::HandleBack() {
+    if (diagOpen) { diagOpen = false; return; }
+    if (ruleEdit) { ruleEdit = false; return; }
     if (keyModal) { keyModal = false; return; }
     if (training && (state == GameState::ARENA || state == GameState::ROUND_END || state == GameState::RESULT)) { ExitTraining(); return; }
     switch (state) {
         case GameState::AI_CHAT: if (aiEditMode) { state = GameState::EDIT; } else Go(GameState::COLLECTION); break;
         case GameState::EDIT: Go(GameState::COLLECTION); break;
-        case GameState::COLLECTION: case GameState::DRAFT: case GameState::RPS: case GameState::AIM: case GameState::ARENA: case GameState::RESULT: Go(GameState::LOBBY); break;
+        case GameState::COLLECTION: case GameState::DRAFT: case GameState::RPS: case GameState::AIM: case GameState::ARENA: case GameState::RESULT: case GameState::TIER: case GameState::SETTINGS: Go(GameState::LOBBY); break;
         default: break;
     }
 }
@@ -344,11 +460,20 @@ void PallaGame::Logic(float dt) {
     const InputState& in = ui.in;
     if (toastTimer > 0.0f) toastTimer -= dt;
     if (delConfirm > 0.0f) delConfirm -= dt;
+    if (rateFinished.exchange(false)) {   // un calcolo di potenza e' terminato
+        if (rateThread.joinable()) rateThread.join();
+        std::lock_guard<std::mutex> lk(rateMx);
+        if (rateOk.load()) {
+            if (rateKind.load() == 1) { rateHave = !rateResults.empty(); if (rateHave) SetToast("Classifica pronta!"); }
+            else if (!rateResults.empty()) { editWinrate = rateResults[0].winrate; editRated = true; }
+        }
+    }
+    if (rateRunning.load() && state != GameState::TIER && state != GameState::EDIT) rateCancel.store(true);   // niente calcoli pesanti durante le partite
     if (aiBusy.load()) aiBusyTime += dt;
     AiResult r; AiJob k = AiJob::NONE; bool got = false; unsigned sid = 0;
     { std::lock_guard<std::mutex> lk(aiMutex); if (aiReplyReady) { aiReplyReady = false; r = aiResult; k = aiJobKind; sid = aiResultSid; got = true; } }
     if (got && (k == AiJob::VERIFY || sid == aiJobId)) HandleAiResult(r, k);   // risposte di una sessione chiusa vengono scartate
-    if (aiBusy.load() && AiBusyHere() && aiJobKind != AiJob::VERIFY && !keyModal) { liveTimer -= dt; if (liveTimer <= 0.0f) { liveTimer = 0.07f; ApplyLiveText(AiStreamPartial()); } }
+    if (aiBusy.load() && AiBusyHere() && aiRunKind.load() != (int)AiJob::VERIFY && !keyModal) { liveTimer -= dt; if (liveTimer <= 0.0f) { liveTimer = 0.07f; ApplyLiveText(AiStreamPartial()); } }
 
     if (in.nativeTextReady) {
         if (nativeTarget == 1) { chatInput = in.nativeText; SendAiChatMessage(); }
@@ -371,20 +496,21 @@ void PallaGame::Logic(float dt) {
     if (in.back) HandleBack();
 
     if (state == GameState::AIM) {
-        aimTimer -= dt;
+        aimTimer -= dt; size_t ai = (twoPlayer && aimPlayer == 2) ? 1 : 0;
         Rectangle lr = { W - 250.0f, H - 92.0f, 230.0f, 70.0f };
-        if (in.down && !ui.Inside(lr, in.pressPos) && in.pressPos.y > 60.0f && !activeMatch.fighters.empty()) {
-            Vector3 bp = { activeMatch.fighters[0].pos.x, activeMatch.fighters[0].r, activeMatch.fighters[0].pos.y };
+        if (in.down && !ui.Inside(lr, in.pressPos) && in.pressPos.y > 60.0f && activeMatch.fighters.size() > ai) {
+            Vector3 bp = { activeMatch.fighters[ai].pos.x, activeMatch.fighters[ai].r, activeMatch.fighters[ai].pos.y };
             Vector2 sp = GetWorldToScreen(bp, curCam); sp.x /= ui.scale; sp.y /= ui.scale;
             float dx = in.pos.x - sp.x, dy = in.pos.y - sp.y;
-            if (dx * dx + dy * dy > 16.0f) { aimAngle = atan2f(dy, dx); activeMatch.fighters[0].look = aimAngle; }
+            if (dx * dx + dy * dy > 16.0f) { float an = atan2f(dy, dx); if (ai == 0) aimAngle = an; else aimAngle2 = an; activeMatch.fighters[ai].look = an; }
         }
-        if (aimTimer <= 0.0f) { LaunchRound(); return; }
+        if (aimTimer <= 0.0f) { if (twoPlayer && aimPlayer == 1) { aimPlayer = 2; aimTimer = 8.0f; } else { LaunchRound(); return; } }
     }
     if (state == GameState::ROUND_END) {
         roundBannerTimer -= dt;
         if (roundBannerTimer <= 0.0f) {
             if (training) { StartTrainRound(); return; }
+            if (mode == GameMode::MODE_SURVIVAL) { StartSurvivalWave(); return; }
             if (mode == GameMode::MODE_TOURNAMENT) { upgOptions[0] = rand() % 4; upgOptions[1] = (upgOptions[0] + 1) % 4; upgOptions[2] = (upgOptions[0] + 2) % 4; state = GameState::UPGRADE; }
             else PrepareNextRound();
         }
@@ -393,9 +519,21 @@ void PallaGame::Logic(float dt) {
     if (state == GameState::RPS && rpsPlayer >= 0) { rpsShowTimer -= dt; if (rpsShowTimer <= 0.0f) state = GameState::DRAFT; return; }
     if (state == GameState::LOBBY) demoMatch.Update(dt, &audio, false);
     if (state == GameState::ARENA) {
-        for (int s = 0; s < simSpeed; s++) if (!activeMatch.ended) activeMatch.Update(dt, &audio, soundOn);
-        if (training && !activeMatch.ended && activeMatch.time >= 60.0f) { activeMatch.ended = true; activeMatch.winnerTeam = -1; }   // limite di 60 s per round
-        if (activeMatch.ended) OnRoundEnded();
+        if (!trainSettings) for (int s = 0; s < simSpeed; s++) if (!activeMatch.ended) activeMatch.Update(dt, &audio, soundOn);
+        if (training && !trainSettings) {   // curva dei danni: un punto ogni mezzo secondo
+            auto& cv = trainCurve[std::max(0, std::min(2, trainRound - 1))];
+            while (activeMatch.time >= (float)(cv.size() + 1) * 0.5f && cv.size() < 400) { float d = 0; for (const auto& f : activeMatch.fighters) if (f.team == 1 && !f.isMinion) { d = (float)std::max(0, trainOppMax - std::max(0, f.hp)); break; } cv.push_back(d); }
+        }
+        if (training && !trainSettings && !activeMatch.ended && activeMatch.time >= 60.0f) { activeMatch.ended = true; activeMatch.winnerTeam = -1; }   // limite di 60 s per round
+        if (activeMatch.ended) {
+            if (opt.killcam && !killCamPlayed && activeMatch.winnerTeam >= 0) {   // rallenty sull'ultimo colpo: zoom sulla palla sconfitta
+                killCamPlayed = true; killCam = 1.5f; killPos = { 0, 0 };
+                for (const auto& f : activeMatch.fighters) if (f.hp <= 0 && f.team != activeMatch.winnerTeam) { killPos = f.pos; break; }
+                if (opt.vibration) NativeVibrate(70);
+            }
+            if (killCam > 0.0f) { killCam -= dt; activeMatch.UpdateFx(dt * 0.3f); if (killCam <= 0.0f) { killCam = 0; killCamPlayed = false; OnRoundEnded(); } }
+            else { killCamPlayed = false; OnRoundEnded(); }
+        }
     }
 }
 
@@ -403,8 +541,12 @@ void PallaGame::Logic(float dt) {
 //  Frame: 2D (sfondo) -> 3D (arena) -> 2D (interfaccia)
 // ============================================================================
 void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale) {
-    W = virtW; H = (float)GetScreenHeight() / uiScale; ui.Begin(in, virtW, uiScale); ui.H = H; globalTime += dt;
+    W = virtW; H = (float)GetScreenHeight() / uiScale; ui.Begin(in, virtW, uiScale); ui.H = H; globalTime += dt; frameDt = dt;
     curCam = MakeArenaCamera((state == GameState::ARENA || state == GameState::ROUND_END) ? activeMatch.shake : 0.0f);
+    if (killCam > 0.0f && state == GameState::ARENA) {   // zoom morbido sul punto del K.O.
+        float u = 1.0f - killCam / 1.5f, e = sinf(std::min(1.0f, u * 2.0f) * 1.5708f);
+        curCam.position = { killPos.x * 0.45f * e, 23.0f - 8.0f * e, killPos.y * 0.45f * e + 0.01f }; curCam.target = { killPos.x * 0.5f * e, 0.0f, killPos.y * 0.5f * e };
+    }
     Logic(dt);
 
     // render-to-texture: sempre fuori da qualsiasi Begin/EndMode2D
@@ -424,7 +566,7 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
     } else if (state == GameState::ARENA || state == GameState::ROUND_END) RenderArena3D(activeMatch, curCam, globalTime);
 
     BeginMode2D(c2);
-    if (keyModal) ui.enabled = false;
+    if (keyModal || trainSettings || diagOpen || ruleEdit) ui.enabled = false;
     switch (state) {
         case GameState::LOBBY: ScreenLobby(); break;
         case GameState::COLLECTION: ScreenCollection(); break;
@@ -436,9 +578,14 @@ void PallaGame::Frame(float dt, const InputState& in, float virtW, float uiScale
         case GameState::UPGRADE: ScreenUpgrade(); break;
         case GameState::RESULT: ScreenResult(); break;
         case GameState::EDIT: ScreenEdit(); break;
+        case GameState::TIER: ScreenTier(); break;
+        case GameState::SETTINGS: ScreenSettings(); break;
     }
     Toast();
+    if (trainSettings && training && state == GameState::ARENA) TrainSettingsModal();
     if (keyModal) KeyModal();
+    if (diagOpen) DiagModal();
+    if (ruleEdit) RuleEditorModal();
     EndMode2D();
 }
 
@@ -456,8 +603,10 @@ void PallaGame::TopBar(const char*, bool) {
     ui.Orb(34, 30, 15, Pal::Cyan);
     ui.Text("PALLA VS PALLA", 58, 12, 27, Pal::Text, true);
     float tw = ui.Measure("PALLA VS PALLA", 27, true).x; ui.Pill({ 58 + tw + 10, 19, 42, 23 }, "3D", Pal::Cyan, { 8, 22, 34, 255 }, 13);
-    if (ui.Button({ W - 124.0f, 10, 110, 40 }, soundOn ? "Audio ON" : "Audio OFF", Pal::PanelHi, Pal::Text, 15)) { soundOn = !soundOn; SND(SFX_CLICK); }
-    float lx = W - 124.0f - 14.0f - 170.0f; ui.Panel({ lx, 12, 170, 36 }, 12, { 16, 22, 40, 235 }, Pal::Border, 1.2f, false);
+    if (ui.Button({ W - 124.0f, 10, 110, 40 }, soundOn ? "Audio ON" : "Audio OFF", Pal::PanelHi, Pal::Text, 15)) { soundOn = !soundOn; WriteSettings(); SND(SFX_CLICK); }
+    float lx = W - 124.0f - 14.0f - 170.0f;
+    if (ui.Button({ lx - 124.0f, 10, 110, 40 }, "Opzioni", Pal::PanelHi, Pal::Gold, 15)) Go(GameState::SETTINGS);
+    ui.Panel({ lx, 12, 170, 36 }, 12, { 16, 22, 40, 235 }, Pal::Border, 1.2f, false);
     char lv[24]; std::snprintf(lv, sizeof(lv), "LV %d", save.level); ui.Text(lv, lx + 12, 18, 16, Pal::Gold, true);
     ui.Bar({ lx + 62, 25, 96, 10 }, (float)save.xp / (float)std::max(1, save.level * 100), Pal::Gold, { 40, 48, 72, 255 });
 }
@@ -469,6 +618,7 @@ void PallaGame::Rail() {
     char nb[40]; int live = 0; for (const auto& b : GetBallCatalog()) if (!b.deleted) live++; std::snprintf(nb, sizeof(nb), "PALLE (%d)", live);
     if (ui.Button({ 24, 144, 184, 50 }, nb, inList ? Pal::Blue : Pal::PanelHi, Pal::Text, 17)) { if (!inList) { collPick = false; Go(GameState::COLLECTION); collScroll = 0; } }
     if (ui.Button({ 24, 202, 184, 50 }, "CAMPO DI PROVA", inPick ? Pal::Blue : Pal::PanelHi, inPick ? Pal::Text : Pal::Green, 15.5f)) { if (!inPick) { collPick = true; Go(GameState::COLLECTION); collScroll = 0; } }
+    if (ui.Button({ 24, 260, 184, 50 }, "CLASSIFICA", state == GameState::TIER ? Pal::Blue : Pal::PanelHi, state == GameState::TIER ? Pal::Text : Pal::Gold, 17)) { if (state != GameState::TIER) { collPick = false; Go(GameState::TIER); } }
     Rectangle p = { 24, r.y + r.height - 150, 184, 138 }; ui.Panel(p, 14, { 20, 28, 50, 255 }, { 60, 78, 120, 120 }, 1.0f, false);
     ui.Text("PROFILO", p.x + 14, p.y + 10, 13, Pal::Muted, true);
     char b[48];
@@ -606,7 +756,7 @@ void PallaGame::ScreenCollection() {
             float px = q.x + q.width * 0.5f, py = q.y + 74; DrawCircleV({ px, py }, 38, A(Pal::Cyan, 0.18f));
             DrawRectangleRounded({ px - 3.5f, py - 20, 7, 40 }, 1.0f, 6, Pal::Cyan); DrawRectangleRounded({ px - 20, py - 3.5f, 40, 7 }, 1.0f, 6, Pal::Cyan);
             ui.TextC("CREA CON AI", px, q.y + 148, 19, Pal::Text, true);
-            ui.Wrap("Descrivi una palla a Gemini e la vedi subito in 3D.", q.x + 16, q.y + 172, q.width - 32, 13, Pal::Muted, true, false, 3);
+            ui.Wrap(AiBusyHere() ? "Gemini sta lavorando... tocca per tornare alla chat." : (aiUnseen ? "Palla pronta! Tocca per vederla." : "Descrivi una palla a Gemini e la vedi subito in 3D."), q.x + 16, q.y + 172, q.width - 32, 13, (AiBusyHere() || aiUnseen) ? Pal::Cyan : Pal::Muted, true, false, 3);
             if (ui.Click(r) && visible) { OpenAiChatStudio(); break; }
         } else {
             const BallDef* d = items[i - off];
@@ -622,6 +772,7 @@ void PallaGame::ScreenCollection() {
 //  STUDIO AI
 // ============================================================================
 void PallaGame::ScreenAiChat() {
+    aiUnseen = false;
     DrawRectangle(0, 0, (int)std::ceil(W), 58, { 8, 12, 24, 235 }); DrawRectangle(0, 57, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
     if (ui.Button({ 14, 9, 118, 40 }, "Indietro", Pal::PanelHi, Pal::Text, 16)) { if (aiEditMode) state = GameState::EDIT; else Go(GameState::COLLECTION); return; }
     ui.Text("AI STUDIO", 148, 9, 26, Pal::Text, true);
@@ -631,7 +782,8 @@ void PallaGame::ScreenAiChat() {
     if (ui.Button({ W - 150.0f, 9, 136, 40 }, "Ottieni key", Pal::Blue, WHITE, 15)) OpenURL("https://aistudio.google.com/apikey");
     { static const char* modeNm[3] = { "Modo: Turbo", "Modo: Veloce", "Modo: Accurata" };
       static const char* modeTip[3] = { "Turbo: modello lite, risposte velocissime (meno precise sulle palle complesse)", "Veloce: Gemini Flash con pensiero minimo (consigliato)", "Accurata: Gemini Flash che ragiona di più, un po' più lenta" };
-      if (ui.Chip({ W - 484.0f, 14, 118, 30 }, modeNm[aiMode], Pal::Gold, true, 13.0f)) { aiMode = (aiMode + 1) % 3; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); } }
+      if (ui.Chip({ W - 484.0f, 14, 118, 30 }, modeNm[aiMode], Pal::Gold, true, 13.0f)) { aiMode = (aiMode + 1) % 3; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); }
+      if (ui.Chip({ W - 596.0f, 14, 100, 30 }, "Test rete", Pal::Cyan, false, 13.0f)) { diagOpen = true; StartDiag(); } }
 
     float rw = 340, gap = 14; Rectangle chat = { 14, 68, W - 28 - rw - gap, H - 80 }, side = { W - 14 - rw, 68, rw, H - 80 };
     ui.Panel(chat, 18, { 12, 18, 34, 236 }, Pal::Border, 1.2f);
@@ -841,9 +993,12 @@ void PallaGame::ScreenAim() {
 // ============================================================================
 void PallaGame::ScreenArena() {
     RenderArenaOverlay(activeMatch, curCam, ui); DrawVignette(ui, 90);
+    if (killCam > 0.0f) { float a = Clamp01(killCam * 2.0f); ui.TextOut("K.O.!", W * 0.5f, H * 0.5f - 60, 96, A(Pal::Gold, a), 3.0f); }
     if (training) {
         TrainHud();
         if (state == GameState::ARENA) {
+            if (ui.Button({ W - 204.0f, H - 302.0f, 184, 48 }, "Impostazioni", Pal::PanelHi, Pal::Gold, 16)) { trainSettings = true; SND(SFX_CLICK); }
+            if (ui.Button({ W - 204.0f, H - 244.0f, 184, 48 }, "Riavvia round", Pal::PanelHi, Pal::Text, 16)) { StartTrainRound(); SND(SFX_CLICK); return; }
             if (ui.Button({ W - 204.0f, H - 186.0f, 184, 48 }, simSpeed == 1 ? "Velocità x1" : "Velocità x2", simSpeed == 2 ? Pal::Orange : Pal::PanelHi, simSpeed == 2 ? Color{ 40, 20, 4, 255 } : Pal::Text, 16)) { simSpeed = (simSpeed == 1) ? 2 : 1; SND(SFX_CLICK); }
             if (ui.Button({ W - 204.0f, H - 128.0f, 184, 48 }, "Fine round", Pal::PanelHi, Pal::Cyan, 16)) { activeMatch.ended = true; activeMatch.winnerTeam = -1; OnRoundEnded(); return; }
             if (ui.Button({ W - 204.0f, H - 70.0f, 184, 48 }, "Esci dalla prova", { 120, 32, 48, 255 }, Pal::Text, 16)) { ExitTraining(); return; }
@@ -853,7 +1008,7 @@ void PallaGame::ScreenArena() {
             DrawRectangle(0, (int)(H * 0.5f - 62), (int)std::ceil(W), 124, { 4, 6, 14, (unsigned char)(190 * a) });
             char t1[48]; std::snprintf(t1, sizeof(t1), "ROUND %d COMPLETATO", std::max(1, trainRound - 1)); ui.TextOut(t1, W * 0.5f, H * 0.5f - 10, 46, A(st.killed ? Pal::Green : Pal::Cyan, a), 2.2f);
             char t2[96]; if (st.killed) std::snprintf(t2, sizeof(t2), "Sacco distrutto in %.1fs  -  %.0f danni al secondo", st.time, (float)st.dmg / std::max(0.1f, st.time));
-            else std::snprintf(t2, sizeof(t2), "Danno inflitto: %d su 1000 in %.0fs  -  %.0f danni al secondo", st.dmg, st.time, (float)st.dmg / std::max(0.1f, st.time));
+            else std::snprintf(t2, sizeof(t2), "Danno inflitto: %d su %d in %.0fs  -  %.0f danni al secondo", st.dmg, st.oppMax, st.time, (float)st.dmg / std::max(0.1f, st.time));
             ui.TextC(t2, W * 0.5f, H * 0.5f + 34, 17, A(Pal::Text, a), false);
         }
         return;
@@ -904,27 +1059,45 @@ void PallaGame::ScreenUpgrade() {
 // ============================================================================
 void PallaGame::ScreenResult() {
     if (training) {
-        DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 170 });
-        Rectangle r = { W * 0.5f - 310, H * 0.5f - 205, 620, 410 }; ui.Panel(r, 26, { 16, 23, 42, 252 }, Pal::Green, 2.5f);
-        DrawRectangleRounded({ r.x + 4, r.y + 4, r.width - 8, 96 }, 0.2f, 10, A(Pal::Green, 0.12f));
-        ui.TextC("PROVA COMPLETATA", r.x + r.width * 0.5f, r.y + 44, 40, Pal::Green, true);
-        ui.TextC(ui.Fit(trainBall.name, r.width - 60, 18, true).c_str(), r.x + r.width * 0.5f, r.y + 82, 18, Pal::Text, true);
-        float totDps = 0.0f; int n = 0;
+        DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 175 });
+        Rectangle r = { W * 0.5f - 330, std::max(10.0f, H * 0.5f - 262), 660, 524 }; ui.Panel(r, 26, { 16, 23, 42, 252 }, Pal::Green, 2.5f);
+        DrawRectangleRounded({ r.x + 4, r.y + 4, r.width - 8, 92 }, 0.2f, 10, A(Pal::Green, 0.12f));
+        ui.TextC("PROVA COMPLETATA", r.x + r.width * 0.5f, r.y + 36, 36, Pal::Green, true);
+        ui.TextC(ui.Fit(trainBall.name, r.width - 60, 18, true).c_str(), r.x + r.width * 0.5f, r.y + 70, 18, Pal::Text, true);
+        ui.TextC(ui.Fit("contro " + trainDummy.name, r.width - 60, 13.5f).c_str(), r.x + r.width * 0.5f, r.y + 92, 13.5f, Pal::Muted, false);
+        float totDps = 0.0f; static const Color rc3[3] = { { 34, 211, 238, 255 }, { 245, 180, 25, 255 }, { 244, 114, 182, 255 } };
         for (int i = 0; i < 3; i++) {
-            const TrainStat& st = trainStats[i]; float y = r.y + 122 + i * 52.0f, dps = (float)st.dmg / std::max(0.1f, st.time); totDps += dps; n++;
-            ui.Panel({ r.x + 26, y, r.width - 52, 44 }, 12, { 22, 30, 54, 255 }, { 60, 78, 120, 140 }, 1.0f, false);
-            char a[24]; std::snprintf(a, sizeof(a), "Round %d", i + 1); ui.Text(a, r.x + 42, y + 12, 17, Pal::Muted, true);
-            char b[80]; if (st.killed) std::snprintf(b, sizeof(b), "Sacco distrutto in %.1fs", st.time); else std::snprintf(b, sizeof(b), "Danno %d su 1000 in %.0fs", st.dmg, st.time);
-            ui.Text(b, r.x + 140, y + 12, 17, st.killed ? Pal::Green : Pal::Orange, true);
-            char c[32]; std::snprintf(c, sizeof(c), "%.0f / s", dps); ui.TextR(c, r.x + r.width - 42, y + 12, 17, Pal::Text, true);
+            const TrainStat& st = trainStats[i]; float y = r.y + 110 + i * 46.0f, dps = (float)st.dmg / std::max(0.1f, st.time); totDps += dps;
+            ui.Panel({ r.x + 26, y, r.width - 52, 40 }, 12, { 22, 30, 54, 255 }, { 60, 78, 120, 140 }, 1.0f, false);
+            DrawRectangleRounded({ r.x + 34, y + 12, 6, 16 }, 1.0f, 6, rc3[i]);
+            char a2[24]; std::snprintf(a2, sizeof(a2), "Round %d", i + 1); ui.Text(a2, r.x + 50, y + 10, 16, Pal::Muted, true);
+            char b2[80]; if (st.killed) std::snprintf(b2, sizeof(b2), "Distrutto in %.1fs", st.time); else std::snprintf(b2, sizeof(b2), "Danno %d su %d in %.0fs", st.dmg, st.oppMax, st.time);
+            ui.Text(b2, r.x + 150, y + 10, 16, st.killed ? Pal::Green : Pal::Orange, true);
+            char c2[32]; std::snprintf(c2, sizeof(c2), "%.0f / s", dps); ui.TextR(c2, r.x + r.width - 42, y + 10, 16, Pal::Text, true);
         }
-        char m[64]; std::snprintf(m, sizeof(m), "Media: %.0f danni al secondo", totDps / std::max(1, n)); ui.TextC(m, r.x + r.width * 0.5f, r.y + 292, 18, Pal::Gold, true);
+        char m2[64]; std::snprintf(m2, sizeof(m2), "Media: %.0f danni al secondo", totDps / 3.0f); ui.TextC(m2, r.x + r.width * 0.5f, r.y + 262, 17, Pal::Gold, true);
+        // grafico dei danni nel tempo (un tratto per round)
+        Rectangle gr = { r.x + 26, r.y + 284, r.width - 52, 150 }; ui.Panel(gr, 12, { 12, 18, 34, 255 }, { 50, 64, 100, 200 }, 1.2f, false);
+        Rectangle pl = { gr.x + 44, gr.y + 14, gr.width - 62, gr.height - 36 }; float maxT = 5.0f; int maxD = 1;
+        for (int i = 0; i < 3; i++) { maxT = std::max(maxT, trainStats[i].time); maxD = std::max(maxD, trainStats[i].oppMax); }
+        for (int k = 0; k <= 4; k++) { float yy = pl.y + pl.height * (1.0f - k / 4.0f); DrawRectangle((int)pl.x, (int)yy, (int)pl.width, 1, { 255, 255, 255, 22 }); char gl[16]; std::snprintf(gl, sizeof(gl), "%d", (int)(maxD * k / 4.0f)); ui.TextR(gl, pl.x - 6, yy - 8, 11.5f, Pal::Dim); }
+        for (int k = 0; k <= 4; k++) { char gl[16]; std::snprintf(gl, sizeof(gl), "%.0fs", maxT * k / 4.0f); ui.TextC(gl, pl.x + pl.width * k / 4.0f, pl.y + pl.height + 12, 11.5f, Pal::Dim, false); }
+        for (int i = 0; i < 3; i++) {
+            const auto& cv = trainCurve[i]; if (cv.empty()) continue; Vector2 prev = { pl.x, pl.y + pl.height };
+            for (size_t k = 0; k < cv.size(); k++) {
+                float t = (k + 1 == cv.size()) ? trainStats[i].time : (float)(k + 1) * 0.5f;
+                Vector2 p = { pl.x + pl.width * std::min(1.0f, t / maxT), pl.y + pl.height * (1.0f - std::min(1.0f, cv[k] / (float)maxD)) };
+                DrawLineEx(prev, p, 2.6f, rc3[i]); prev = p;
+            }
+            DrawCircleV(prev, 3.6f, rc3[i]);
+        }
+        for (int i = 0; i < 3; i++) { char lb[8]; std::snprintf(lb, sizeof(lb), "R%d", i + 1); float lx2 = gr.x + gr.width - 150 + i * 46.0f; DrawRectangleRounded({ lx2, gr.y + 6, 10, 10 }, 0.5f, 4, rc3[i]); ui.Text(lb, lx2 + 14, gr.y + 3, 12.5f, Pal::Muted, true); }
         const char* back = trainReturn == GameState::AI_CHAT ? "TORNA ALL'AI STUDIO" : (trainReturn == GameState::EDIT ? "TORNA ALL'EDITOR" : (trainReturn == GameState::COLLECTION ? "TORNA ALL'ELENCO" : "TORNA ALLA LOBBY"));
-        if (ui.Button({ r.x + 26, r.y + r.height - 78, 270, 58 }, "RIFAI 3 ROUND", Pal::Green, { 6, 30, 18, 255 }, 20)) { BallDef keep = trainBall; GameState ret = trainReturn; StartTraining(keep, ret); return; }
-        if (ui.Button({ r.x + r.width - 296, r.y + r.height - 78, 270, 58 }, back, Pal::PanelHi, Pal::Text, 16)) { ExitTraining(); return; }
+        if (ui.Button({ r.x + 26, r.y + r.height - 70, 190, 54 }, "RIFAI 3 ROUND", Pal::Green, { 6, 30, 18, 255 }, 17)) { BallDef keep = trainBall; GameState ret = trainReturn; StartTraining(keep, ret); return; }
+        if (ui.Button({ r.x + 226, r.y + r.height - 70, 190, 54 }, "Impostazioni", Pal::PanelHi, Pal::Gold, 16)) { BallDef keep = trainBall; GameState ret = trainReturn; StartTraining(keep, ret); trainSettings = true; return; }
+        if (ui.Button({ r.x + r.width - 236, r.y + r.height - 70, 210, 54 }, back, Pal::PanelHi, Pal::Text, 14.5f)) { ExitTraining(); return; }
         return;
     }
-    DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 150 });
     bool won = resultInfo.won; Color c = won ? Pal::Green : Pal::Red; Rectangle r = { W * 0.5f - 290, H * 0.5f - 190, 580, 380 };
     ui.Panel(r, 26, { 16, 23, 42, 252 }, c, 2.5f);
     DrawRectangleRounded({ r.x + 4, r.y + 4, r.width - 8, 120 }, 0.2f, 10, A(c, 0.14f));
@@ -947,14 +1120,15 @@ static float ClampF(float v, float a, float b) { return v < a ? a : (v > b ? b :
 
 static void ApplyDraftTo(BallDef& dst, const BallDef& src) {
     if (!src.name.empty()) dst.name = src.name;
-    dst.rarity = src.rarity; dst.color = src.color; dst.hp = ClampI(src.hp, 20, 600); dst.dmg = ClampI(src.dmg, 1, 80);
-    dst.speedMult = ClampF(src.speedMult, 0.4f, 2.6f); dst.baseRadius = ClampF(src.baseRadius, 0.7f, 1.8f);
+    dst.rarity = src.rarity; dst.color = src.color; dst.hp = ClampI(src.hp, 100, 500); dst.dmg = ClampI(src.dmg, 0, 200);
+    dst.speedMult = ClampF(src.speedMult, 0.3f, 3.0f); dst.baseRadius = ClampF(src.baseRadius, 0.6f, 2.0f);
+    dst.power = ClampF(src.power, 0.2f, 4.0f); dst.regen = ClampF(src.regen, 0.0f, 100.0f); dst.shield = ClampI(src.shield, 0, 2000); dst.reflect = ClampI(src.reflect, 0, 200); dst.lifesteal = ClampF(src.lifesteal, 0.0f, 100.0f);
     dst.visualStyle = src.visualStyle.empty() ? "none" : src.visualStyle; dst.desc = src.desc; dst.scriptRules = src.scriptRules;
     if (dst.isCustom) dst.customPrompt = ScriptText(dst);   // il testo salvato resta coerente con quello che vedi
 }
 
 void PallaGame::OpenEditor(BallDef* b) {
-    editTarget = b; editDraft = *b; editBuiltin = !b->isCustom; editFocus = 0; aiEditMode = false; editScroll = 0; state = GameState::EDIT; SND(SFX_CLICK);
+    editTarget = b; editDraft = *b; editBuiltin = !b->isCustom; editFocus = 0; aiEditMode = false; editScroll = 0; editTab = 0; state = GameState::EDIT; SND(SFX_CLICK);
 }
 
 void PallaGame::SaveEdit() {
@@ -973,6 +1147,8 @@ void PallaGame::ResetEdit() {
 }
 
 void PallaGame::OpenAiForEdit() {
+    if (aiEditMode && aiEditTarget == editTarget && (AiBusyHere() || aiUnseen)) { aiUnseen = false; state = GameState::AI_CHAT; SND(SFX_CLICK); return; }
+    aiEditTarget = editTarget;
     draftCustom = editDraft; draftCustom.isCustom = true; draftCustom.customPrompt = ScriptText(editDraft);
     chatHistory.clear(); ChatTurn g; g.isUser = false;
     g.text = "Stai modificando \"" + editDraft.name + "\". Dimmi cosa vuoi cambiare: statistiche, colore, aspetto o abilità. Esempi: \"più veloce e più grossa\", \"fai scudo blu\", \"aggiungi un laser ogni 5 secondi\".";
@@ -984,6 +1160,7 @@ void PallaGame::ApplyAiDraftToEditor() {
     editDraft.name = draftCustom.name; editDraft.rarity = draftCustom.rarity; editDraft.color = draftCustom.color; editDraft.hp = draftCustom.hp; editDraft.dmg = draftCustom.dmg;
     editDraft.speedMult = draftCustom.speedMult; editDraft.baseRadius = draftCustom.baseRadius; editDraft.visualStyle = draftCustom.visualStyle;
     editDraft.desc = draftCustom.desc; editDraft.scriptRules = draftCustom.scriptRules;
+    editDraft.regen = draftCustom.regen; editDraft.shield = draftCustom.shield; editDraft.reflect = draftCustom.reflect; editDraft.lifesteal = draftCustom.lifesteal;
     aiEditMode = false; state = GameState::EDIT; SND(SFX_CLICK);
 }
 
@@ -994,7 +1171,7 @@ void PallaGame::ScreenEdit() {
     ui.Text("MODIFICA PALLA", 148, 9, 26, Pal::Text, true);
     ui.Text(editBuiltin ? "Palla del gioco: l'abilità integrata resta, puoi cambiare il resto e aggiungere regole" : "Palla creata con l'AI: puoi cambiare tutto", 150, 36, 12.5f, Pal::Muted);
 
-    // ---------------- colonna sinistra: anteprima, nome, rarità ----------------
+    // ---------------- colonna sinistra: anteprima, nome, rarità, azioni ----------------
     float lx = 14, lw = 330; Rectangle pv = { lx, 68, lw, lw * 0.75f };
     DrawRectangleRounded(pv, 0.06f, 10, { 14, 20, 38, 255 }); DrawSprite(previewTex, pv); DrawRectangleRoundedLinesEx(pv, 0.06f, 10, 1.5f, A(RarityColor(editDraft.rarity), 0.85f));
     float y = pv.y + pv.height + 10; bool blink = ((int)(globalTime * 2.0f) & 1) == 0;
@@ -1024,84 +1201,121 @@ void PallaGame::ScreenEdit() {
           if (ui.Button({ lx + (bw + 8) * 2, by2, bw, 28 }, arm ? "Sicuro?" : "Elimina", arm ? Color{ 190, 40, 60, 255 } : Color{ 110, 36, 50, 255 }, Pal::Text, 12.5f)) {
               if (arm) { DeleteBall(editTarget); return; } delConfirm = 3.0f; } } }
 
-    // ---------------- colonna destra ----------------
-    float rx = 358, rw = W - rx - 14, colW = (rw - 18) / 2.0f;
-    auto row = [&](const char* label, float& v, float mn, float mx, const char* fmt, Rectangle r, Color ac, bool integer) {
-        char t[24]; std::snprintf(t, sizeof(t), fmt, v); ui.Text(label, r.x + 2, r.y, 12, Pal::Muted, true); ui.TextR(t, r.x + r.width - 2, r.y - 1, 14, Pal::Text, true);
-        return ui.Slider({ r.x, r.y + 14, r.width, 26 }, v, mn, mx, ac, integer);
-    };
-    ui.Text("STATISTICHE", rx, 66, 12, Pal::Cyan, true);
-    { float hp = (float)editDraft.hp, dm = (float)editDraft.dmg;
-      if (row("VITA (HP)", hp, 40, 400, "%.0f", { rx, 84, colW, 40 }, Pal::Red, true)) editDraft.hp = (int)hp;
-      if (row("DANNO", dm, 1, 60, "%.0f", { rx + colW + 18, 84, colW, 40 }, Pal::Orange, true)) editDraft.dmg = (int)dm;
-      row("VELOCITÀ", editDraft.speedMult, 0.5f, 2.4f, "%.2f", { rx, 128, colW, 40 }, Pal::Cyan, false);
-      row("TAGLIA", editDraft.baseRadius, 0.75f, 1.7f, "%.2f", { rx + colW + 18, 128, colW, 40 }, Pal::Green, false); }
+    // ---------------- colonna destra: schede ----------------
+    float rx = 358, rw = W - rx - 14, by = H - 56.0f;
+    { static const char* tabs[3] = { "STATISTICHE", "ASPETTO", "ABILITÀ" }; float tw = (rw - 16) / 3.0f;
+      for (int i = 0; i < 3; i++) if (ui.Chip({ rx + i * (tw + 8), 66, tw, 32 }, tabs[i], i == 0 ? Pal::Red : (i == 1 ? Pal::Purple : Pal::Cyan), editTab == i, 13.5f)) editTab = i; }
+    float top = 112.0f;
 
-    ui.Text("COLORE", rx, 176, 12, Pal::Cyan, true);
-    static const Color sw[12] = { { 239, 68, 68, 255 }, { 249, 115, 22, 255 }, { 250, 204, 21, 255 }, { 132, 204, 22, 255 }, { 34, 197, 94, 255 }, { 20, 184, 166, 255 },
-                                  { 34, 211, 238, 255 }, { 59, 130, 246, 255 }, { 99, 102, 241, 255 }, { 168, 85, 247, 255 }, { 236, 72, 153, 255 }, { 226, 232, 240, 255 } };
-    for (int i = 0; i < 12; i++) {
-        Rectangle sr = { rx + i * 32.0f, 192, 26, 26 }; bool cur = editDraft.color.r == sw[i].r && editDraft.color.g == sw[i].g && editDraft.color.b == sw[i].b;
-        DrawRectangleRounded(sr, 0.35f, 8, sw[i]); if (cur) DrawRectangleRoundedLinesEx({ sr.x - 3, sr.y - 3, sr.width + 6, sr.height + 6 }, 0.35f, 8, 2.5f, WHITE);
-        if (ui.Click(sr)) editDraft.color = sw[i];
-    }
-    { float c3 = (rw - 28) / 3.0f; float cr = editDraft.color.r, cg = editDraft.color.g, cb = editDraft.color.b;
-      if (row("ROSSO", cr, 0, 255, "%.0f", { rx, 224, c3, 40 }, { 239, 68, 68, 255 }, true)) editDraft.color.r = (unsigned char)cr;
-      if (row("VERDE", cg, 0, 255, "%.0f", { rx + c3 + 14, 224, c3, 40 }, { 34, 197, 94, 255 }, true)) editDraft.color.g = (unsigned char)cg;
-      if (row("BLU", cb, 0, 255, "%.0f", { rx + (c3 + 14) * 2, 224, c3, 40 }, { 59, 130, 246, 255 }, true)) editDraft.color.b = (unsigned char)cb; }
-
-    ui.Text("STILE ARMA", rx, 270, 12, Pal::Cyan, true);
-    static const char* styId[10] = { "none", "blade", "axe", "spear", "mg", "orbit", "cactus", "lightwing", "shackles", "zone" };
-    static const char* styNm[10] = { "Nessuna", "Lame", "Ascia", "Lancia", "Mitra", "Orbite", "Cactus", "Ali", "Catene", "Zona" };
-    float sw5 = (rw - 4 * 6.0f) / 5.0f;
-    for (int i = 0; i < 10; i++) {
-        Rectangle cr = { rx + (i % 5) * (sw5 + 6), 286 + (i / 5) * 32.0f, sw5, 26 };
-        if (ui.Chip(cr, styNm[i], Pal::Purple, editDraft.visualStyle == styId[i], 12.5f)) editDraft.visualStyle = styId[i];
-    }
-
-    ui.Text("DESCRIZIONE", rx, 350, 12, Pal::Cyan, true);
-    Rectangle df = { rx, 366, rw, 36 };
-    ui.Panel(df, 12, { 22, 30, 54, 255 }, editFocus == 2 ? Pal::Cyan : Pal::Border, 1.5f, false);
-    { std::string ds = ui.Fit(editDraft.desc, rw - 28, 15); if (editDraft.desc.empty()) ui.Text("Cosa fa questa palla?", df.x + 14, df.y + 9, 15, Pal::Dim); else ui.Text(ds.c_str(), df.x + 14, df.y + 9, 15, Pal::Text);
-      if (editFocus == 2 && blink) DrawRectangle((int)(df.x + 15 + (editDraft.desc.empty() ? 0.0f : ui.Measure(ds.c_str(), 15).x)), (int)(df.y + 7), 2, 22, Pal::Cyan); }
-    if (ui.Click(df)) { fieldClicked = true;
+    if (editTab == 0) {
+        // ---- statistiche: slider per spostarsi, - e + per il valore esatto (tieni premuto per ripetere) ----
+        float colW = (rw - 20) / 2.0f, rowH = 62.0f;
+        auto stat = [&](int id, const char* label, float v, float hmin, float hmax, float smin, float smax, float step, const char* fmt, Color c, Rectangle r, bool isInt, float& out) -> bool {
+            char t[24]; std::snprintf(t, sizeof(t), fmt, v); ui.Text(label, r.x + 2, r.y, 12, Pal::Muted, true); ui.TextR(t, r.x + r.width - 2, r.y - 2, 16, Pal::Text, true);
+            Rectangle mb = { r.x, r.y + 18, 30, 30 }, pb = { r.x + r.width - 30, r.y + 18, 30, 30 }, sr = { r.x + 36, r.y + 16, r.width - 72, 34 };
+            float nv = v; bool changed = false;
+            auto stepBtn = [&](Rectangle b, const char* lab, int bid, int dir) {
+                bool clicked = ui.Button(b, lab, Pal::PanelHi, Pal::Text, 17); int n = 0;
+                if (ui.Held(b)) { if (editHoldId != bid) { editHoldId = bid; editHoldT = 0; editHoldFired = 0; } editHoldT += frameDt;
+                    if (editHoldT > 0.45f) { int ticks = (int)((editHoldT - 0.45f) / 0.05f) + 1; if (ticks > editHoldFired) { n = ticks - editHoldFired; editHoldFired = ticks; } } }
+                if (clicked && editHoldFired == 0) n = 1;
+                if (n > 0) { nv = ClampF(nv + dir * step * (float)n * (n > 6 ? 2.0f : 1.0f), hmin, hmax); changed = true; }
+            };
+            stepBtn(mb, "-", id * 2, -1); stepBtn(pb, "+", id * 2 + 1, +1);
+            float sv = ClampF(nv, smin, smax); if (ui.Slider(sr, sv, smin, smax, c, isInt)) { nv = sv; changed = true; }
+            if (isInt) nv = std::floor(nv + 0.5f); else nv = std::floor(nv * 100.0f + 0.5f) / 100.0f;
+            out = nv; return changed;
+        };
+        float v;
+        if (stat(1, "VITA (HP)", (float)editDraft.hp, 100, 500, 100, 500, 1, "%.0f", Pal::Red, { rx, top, colW, rowH }, true, v)) editDraft.hp = (int)v;
+        if (stat(2, "DANNO A CONTATTO", (float)editDraft.dmg, 0, 200, 0, 80, 1, "%.0f", Pal::Orange, { rx + colW + 20, top, colW, rowH }, true, v)) editDraft.dmg = (int)v;
+        if (stat(3, "VELOCITÀ", editDraft.speedMult, 0.3f, 3.0f, 0.3f, 3.0f, 0.05f, "%.2f", Pal::Cyan, { rx, top + rowH, colW, rowH }, false, v)) editDraft.speedMult = v;
+        if (stat(4, "TAGLIA", editDraft.baseRadius, 0.6f, 2.0f, 0.6f, 2.0f, 0.05f, "%.2f", Pal::Green, { rx + colW + 20, top + rowH, colW, rowH }, false, v)) editDraft.baseRadius = v;
+        if (stat(5, "RIGENERAZIONE (HP/s)", editDraft.regen, 0, 100, 0, 30, 1, "%.0f", { 52, 211, 153, 255 }, { rx, top + rowH * 2, colW, rowH }, true, v)) editDraft.regen = v;
+        if (stat(6, "SCUDO INIZIALE", (float)editDraft.shield, 0, 2000, 0, 500, 5, "%.0f", { 56, 189, 248, 255 }, { rx + colW + 20, top + rowH * 2, colW, rowH }, true, v)) editDraft.shield = (int)v;
+        if (stat(7, "RIFLESSO DEL DANNO", (float)editDraft.reflect, 0, 200, 0, 60, 1, "%.0f", { 250, 204, 21, 255 }, { rx, top + rowH * 3, colW, rowH }, true, v)) editDraft.reflect = (int)v;
+        if (stat(8, "FURTO DI VITA (%)", editDraft.lifesteal, 0, 100, 0, 100, 5, "%.0f", { 244, 114, 182, 255 }, { rx + colW + 20, top + rowH * 3, colW, rowH }, true, v)) editDraft.lifesteal = v;
+        ui.Wrap("Vita da 100 a 500. Con - e + imposti il valore esatto (tieni premuto per scorrere veloce). Le palle con abilità speciali o che sparano non fanno danno al tocco: il loro danno arriva dalle abilità.", rx, top + rowH * 4 + 8, rw, 13, Pal::Dim);
+        { float ey = top + rowH * 4 + 62; bool running = rateRunning.load() && rateKind.load() == 2;
+          if (running) {
+              ui.Bar({ rx, ey + 12, rw - 130, 14 }, (float)rateDone.load() / (float)std::max(1, rateTotal.load()), Pal::Cyan, { 36, 44, 70, 255 });
+              char pb[40]; std::snprintf(pb, sizeof(pb), "Valuto la palla... %d/%d match", rateDone.load(), rateTotal.load()); ui.Text(pb, rx, ey + 32, 13, Pal::Muted);
+              if (ui.Button({ rx + rw - 120, ey, 120, 38 }, "STOP", { 170, 40, 60, 255 }, WHITE, 15)) rateCancel.store(true);
+          } else {
+              if (ui.Button({ rx, ey, 240, 40 }, editRated ? "RIVALUTA POTENZA" : "VALUTA POTENZA", { 60, 60, 150, 255 }, WHITE, 15)) StartEditRate();
+              if (editRated) {
+                  bool stale = editRatedSnap != ScriptText(editDraft); char tl = TierLetter(editWinrate); Rarity sug = SuggestRarity(editWinrate);
+                  char rb[160]; std::snprintf(rb, sizeof(rb), "Vince il %d%% dei match  -  Livello %c  -  Rarità suggerita: %s (ora: %s)", (int)std::floor(editWinrate * 100.0f + 0.5f), tl, RarityName(sug), RarityName(editDraft.rarity));
+                  ui.Text(ui.Fit(rb, rw - 4, 14, true).c_str(), rx, ey + 50, 14, TierColor(tl), true);
+                  if (stale) ui.Text("(valutazione precedente alle ultime modifiche: premi Rivaluta)", rx, ey + 70, 12.5f, Pal::Dim);
+                  if (sug != editDraft.rarity && ui.Button({ rx + 252, ey, 240, 40 }, "APPLICA RARITÀ SUGGERITA", Pal::PanelHi, Pal::Gold, 13.5f)) editDraft.rarity = sug;
+              }
+          }
+        }
+    } else if (editTab == 1) {
+        ui.Text("COLORE", rx, top, 12, Pal::Cyan, true);
+        static const Color sw[12] = { { 239, 68, 68, 255 }, { 249, 115, 22, 255 }, { 250, 204, 21, 255 }, { 132, 204, 22, 255 }, { 34, 197, 94, 255 }, { 20, 184, 166, 255 },
+                                      { 34, 211, 238, 255 }, { 59, 130, 246, 255 }, { 99, 102, 241, 255 }, { 168, 85, 247, 255 }, { 236, 72, 153, 255 }, { 226, 232, 240, 255 } };
+        float sws = std::min(36.0f, (rw - 11 * 8.0f) / 12.0f);
+        for (int i = 0; i < 12; i++) {
+            Rectangle sr = { rx + i * (sws + 8), top + 18, sws, sws }; bool cur = editDraft.color.r == sw[i].r && editDraft.color.g == sw[i].g && editDraft.color.b == sw[i].b;
+            DrawRectangleRounded(sr, 0.35f, 8, sw[i]); if (cur) DrawRectangleRoundedLinesEx({ sr.x - 3, sr.y - 3, sr.width + 6, sr.height + 6 }, 0.35f, 8, 2.5f, WHITE);
+            if (ui.Click(sr)) editDraft.color = sw[i];
+        }
+        { float c3 = (rw - 28) / 3.0f, yy = top + 18 + sws + 14; float cr = editDraft.color.r, cg = editDraft.color.g, cb = editDraft.color.b; char t[16];
+          std::snprintf(t, 16, "%.0f", cr); ui.Text("ROSSO", rx + 2, yy, 12, Pal::Muted, true); ui.TextR(t, rx + c3 - 2, yy, 14, Pal::Text, true); if (ui.Slider({ rx, yy + 16, c3, 30 }, cr, 0, 255, { 239, 68, 68, 255 }, true)) editDraft.color.r = (unsigned char)cr;
+          std::snprintf(t, 16, "%.0f", cg); ui.Text("VERDE", rx + c3 + 16, yy, 12, Pal::Muted, true); ui.TextR(t, rx + c3 * 2 + 14, yy, 14, Pal::Text, true); if (ui.Slider({ rx + c3 + 14, yy + 16, c3, 30 }, cg, 0, 255, { 34, 197, 94, 255 }, true)) editDraft.color.g = (unsigned char)cg;
+          std::snprintf(t, 16, "%.0f", cb); ui.Text("BLU", rx + c3 * 2 + 30, yy, 12, Pal::Muted, true); ui.TextR(t, rx + rw - 2, yy, 14, Pal::Text, true); if (ui.Slider({ rx + (c3 + 14) * 2, yy + 16, c3, 30 }, cb, 0, 255, { 59, 130, 246, 255 }, true)) editDraft.color.b = (unsigned char)cb; }
+        float sy = top + 18 + sws + 14 + 62;
+        ui.Text("STILE ARMA", rx, sy, 12, Pal::Cyan, true);
+        static const char* styId[10] = { "none", "blade", "axe", "spear", "mg", "orbit", "cactus", "lightwing", "shackles", "zone" };
+        static const char* styNm[10] = { "Nessuna", "Lame", "Ascia", "Lancia", "Mitra", "Orbite", "Cactus", "Ali", "Catene", "Zona" };
+        float sw5 = (rw - 4 * 6.0f) / 5.0f;
+        for (int i = 0; i < 10; i++) { Rectangle cr = { rx + (i % 5) * (sw5 + 6), sy + 18 + (i / 5) * 34.0f, sw5, 28 }; if (ui.Chip(cr, styNm[i], Pal::Purple, editDraft.visualStyle == styId[i], 12.5f)) editDraft.visualStyle = styId[i]; }
+        float dy2 = sy + 18 + 68 + 10; ui.Text("DESCRIZIONE", rx, dy2, 12, Pal::Cyan, true);
+        Rectangle df = { rx, dy2 + 16, rw, 40 };
+        ui.Panel(df, 12, { 22, 30, 54, 255 }, editFocus == 2 ? Pal::Cyan : Pal::Border, 1.5f, false);
+        { std::string ds = ui.Fit(editDraft.desc, rw - 28, 15); if (editDraft.desc.empty()) ui.Text("Cosa fa questa palla?", df.x + 14, df.y + 11, 15, Pal::Dim); else ui.Text(ds.c_str(), df.x + 14, df.y + 11, 15, Pal::Text);
+          if (editFocus == 2 && blink) DrawRectangle((int)(df.x + 15 + (editDraft.desc.empty() ? 0.0f : ui.Measure(ds.c_str(), 15).x)), (int)(df.y + 9), 2, 22, Pal::Cyan); }
+        if (ui.Click(df)) { fieldClicked = true;
 #ifdef __ANDROID__
-        nativeTarget = 4; OpenNativeInputDialog("Descrizione", editDraft.desc);
+            nativeTarget = 4; OpenNativeInputDialog("Descrizione", editDraft.desc);
 #else
-        editFocus = 2;
+            editFocus = 2;
 #endif
-    }
-
-    // regole
-    char rt[40]; std::snprintf(rt, sizeof(rt), "REGOLE ABILITÀ (%d)", (int)editDraft.scriptRules.size()); ui.Text(rt, rx, 412, 12, Pal::Cyan, true);
-    float bx = rx + rw;
+        }
+    } else {
+        char rt[40]; std::snprintf(rt, sizeof(rt), "ABILITÀ (%d)", (int)editDraft.scriptRules.size()); ui.Text(rt, rx, top + 6, 13, Pal::Cyan, true);
+        if (ui.Button({ rx + 96, top, 150, 28 }, "+ Nuova abilità", Pal::Green, { 6, 30, 18, 255 }, 13)) { if (editDraft.scriptRules.size() < 12) OpenRuleEditor(-1); else SetToast("Massimo 12 abilità per palla"); }
+        float bx = rx + rw;
 #ifdef __ANDROID__
-    bx -= 92; if (ui.Button({ bx, 406, 92, 26 }, "Testo", Pal::PanelHi, Pal::Text, 12.5f)) { nativeTarget = 5; OpenNativeInputDialog("Regole (una per riga, formato RULE:)", RulesToText(editDraft.scriptRules)); } bx -= 8;
+        bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Testo", Pal::PanelHi, Pal::Text, 12.5f)) { nativeTarget = 5; OpenNativeInputDialog("Regole (una per riga, formato RULE:)", RulesToText(editDraft.scriptRules)); } bx -= 8;
 #endif
-    bx -= 92; if (ui.Button({ bx, 406, 92, 26 }, "Incolla", Pal::PanelHi, Pal::Text, 12.5f)) {
-        ParsedBallScript ps = ParseAIScript(ClipGet());
-        if (!ps.rules.empty()) { editDraft.scriptRules = ps.rules; SetToast(ps.warnings.empty() ? "Regole incollate" : "Regole incollate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
-        else SetToast("Negli appunti non ci sono regole valide");
+        bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Incolla", Pal::PanelHi, Pal::Text, 12.5f)) {
+            ParsedBallScript ps = ParseAIScript(ClipGet());
+            if (!ps.rules.empty()) { editDraft.scriptRules = ps.rules; SetToast(ps.warnings.empty() ? "Regole incollate" : "Regole incollate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
+            else SetToast("Negli appunti non ci sono regole valide");
+        }
+        bx -= 8; bx -= 100; if (ui.Button({ bx, top, 100, 28 }, "Copia", Pal::PanelHi, Pal::Text, 12.5f)) { ClipSet(RulesToText(editDraft.scriptRules)); SetToast("Regole copiate negli appunti"); }
+        Rectangle list = { rx, top + 38, rw, std::max(60.0f, by - 10 - (top + 38)) };
+        ui.Panel(list, 12, { 14, 20, 38, 255 }, { 50, 64, 100, 200 }, 1.2f, false);
+        float rowH = 30, contentH = std::max(1, (int)editDraft.scriptRules.size()) * rowH + 8, maxScroll = std::max(0.0f, contentH - list.height);
+        if (ui.enabled && ui.Inside(list, in.pos)) editScroll -= in.wheel * 40.0f;
+        if (ui.enabled && in.down && ui.Inside(list, in.pressPos)) editScroll -= in.dragDy;
+        editScroll = std::max(0.0f, std::min(maxScroll, editScroll));
+        int del = -1; ui.ScissorBegin({ list.x + 2, list.y + 2, list.width - 4, list.height - 4 });
+        if (editDraft.scriptRules.empty()) ui.Wrap(editBuiltin ? "Nessuna regola extra: la palla usa solo la sua abilità integrata. Premi «+ Nuova abilità» o usa «Modifica con AI»." : "Nessuna abilità. Premi «+ Nuova abilità» (a mano) o usa «Modifica con AI».", list.x + 14, list.y + 12, list.width - 28, 14, Pal::Dim);
+        for (size_t i = 0; i < editDraft.scriptRules.size(); i++) {
+            float ry = list.y + 6 + i * rowH - editScroll; if (ry + rowH < list.y || ry > list.y + list.height) continue;
+            std::string sm = RuleSummary(editDraft.scriptRules[i]);
+            ui.Text(ui.Fit(sm, list.width - 74, 14).c_str(), list.x + 14, ry + 5, 14, Pal::Text);
+            if (ui.Click({ list.x + 4, ry, list.width - 64, rowH }) && ui.Inside(list, in.pos)) { OpenRuleEditor((int)i); }
+            Rectangle xr = { list.x + list.width - 46, ry + 1, 34, 26 };
+            if (ui.Button(xr, "X", { 120, 32, 48, 255 }, Pal::Text, 12.5f) && ui.Inside(list, in.pos)) del = (int)i;
+        }
+        ui.ScissorEnd();
+        if (del >= 0) editDraft.scriptRules.erase(editDraft.scriptRules.begin() + del);
     }
-    bx -= 8; bx -= 92; if (ui.Button({ bx, 406, 92, 26 }, "Copia", Pal::PanelHi, Pal::Text, 12.5f)) { ClipSet(RulesToText(editDraft.scriptRules)); SetToast("Regole copiate negli appunti"); }
-
-    float by = H - 56.0f; Rectangle list = { rx, 438, rw, std::max(52.0f, by - 10 - 438) };
-    ui.Panel(list, 12, { 14, 20, 38, 255 }, { 50, 64, 100, 200 }, 1.2f, false);
-    float rowH = 28, contentH = std::max(1, (int)editDraft.scriptRules.size()) * rowH + 8, maxScroll = std::max(0.0f, contentH - list.height);
-    if (ui.enabled && ui.Inside(list, in.pos)) editScroll -= in.wheel * 40.0f;
-    if (ui.enabled && in.down && ui.Inside(list, in.pressPos)) editScroll -= in.dragDy;
-    editScroll = std::max(0.0f, std::min(maxScroll, editScroll));
-    int del = -1; ui.ScissorBegin({ list.x + 2, list.y + 2, list.width - 4, list.height - 4 });
-    if (editDraft.scriptRules.empty()) ui.Wrap(editBuiltin ? "Nessuna regola extra: la palla usa solo la sua abilità integrata. Usa «Modifica con AI» per aggiungerne." : "Nessuna regola. Usa «Modifica con AI» per crearne.", list.x + 14, list.y + 10, list.width - 28, 13.5f, Pal::Dim);
-    for (size_t i = 0; i < editDraft.scriptRules.size(); i++) {
-        float ry = list.y + 6 + i * rowH - editScroll; if (ry + rowH < list.y || ry > list.y + list.height) continue;
-        std::string sm = RuleSummary(editDraft.scriptRules[i]);
-        ui.Text(ui.Fit(sm, list.width - 70, 14).c_str(), list.x + 14, ry + 4, 14, Pal::Text);
-        Rectangle xr = { list.x + list.width - 44, ry + 1, 32, 24 };
-        if (ui.Button(xr, "X", { 120, 32, 48, 255 }, Pal::Text, 12.5f) && ui.Inside(list, in.pos)) del = (int)i;
-    }
-    ui.ScissorEnd();
-    if (del >= 0) editDraft.scriptRules.erase(editDraft.scriptRules.begin() + del);
 
     // ---------------- barra azioni ----------------
     if (editBuiltin && editTarget && editedIds.count(editTarget->id) && ui.Button({ lx, by, lw, 46 }, "Ripristina originale", { 90, 40, 30, 255 }, Pal::Text, 15)) { ResetEdit(); return; }
@@ -1109,6 +1323,7 @@ void PallaGame::ScreenEdit() {
     if (ui.Button({ rx, by, w3, 46 }, "PROVA", { 26, 110, 78, 255 }, WHITE, 19)) { StartTraining(editDraft, GameState::EDIT); return; }
     if (ui.Button({ rx + w3 + 12, by, w3, 46 }, "MODIFICA CON AI", Pal::Purple, WHITE, 16.5f)) { OpenAiForEdit(); return; }
     if (ui.Button({ rx + (w3 + 12) * 2, by, w3, 46 }, "SALVA", Pal::Green, { 6, 30, 18, 255 }, 20)) { SaveEdit(); return; }
+    if (!in.down) { editHoldId = -1; editHoldFired = 0; editHoldT = 0; }
     if (in.released && !fieldClicked && in.dragDist < 14.0f && ui.enabled) editFocus = 0;
 }
 
@@ -1117,32 +1332,45 @@ void PallaGame::ScreenEdit() {
 //  CAMPO DI PROVA: la tua palla (anche non salvata) contro un sacco fermo da 1000 HP, 3 round, uscita libera
 // ============================================================================
 void PallaGame::StartTraining(const BallDef& b, GameState returnTo) {
-    trainBall = b; trainBall.isDummy = false; trainReturn = returnTo; trainRound = 1; for (auto& st : trainStats) st = TrainStat{};
+    trainBall = b; trainBall.isDummy = false; trainReturn = returnTo; trainRound = 1; for (auto& st : trainStats) st = TrainStat{}; for (auto& c : trainCurve) c.clear(); trainSettings = false;
     training = true; simSpeed = 1; StartTrainRound(); SND(SFX_CLICK);
 }
 
+// Costruisce l'avversario della prova secondo le impostazioni (sacco fermo/mobile con HP e scudo scelti, oppure una palla vera).
+void PallaGame::BuildTrainOpponent() {
+    if (trainCfg.kind == 2) {
+        std::vector<const BallDef*> live; for (const auto& b : GetBallCatalog()) if (!b.deleted) live.push_back(&b);
+        if (live.empty()) { trainCfg.kind = 0; }
+        else { trainCfg.ballIdx = ((trainCfg.ballIdx % (int)live.size()) + (int)live.size()) % (int)live.size(); trainDummy = *live[trainCfg.ballIdx]; trainDummy.isDummy = false; trainDummy.frozen = false; trainDummy.deleted = false; trainOppMax = trainDummy.hp; return; }
+    }
+    trainDummy = BallDef{}; trainDummy.id = "__dummy"; trainDummy.isDummy = true; trainDummy.frozen = (trainCfg.kind == 0); trainDummy.hp = std::max(1, trainCfg.hp); trainDummy.shield = std::max(0, trainCfg.shield);
+    trainDummy.dmg = 0; trainDummy.speedMult = (trainCfg.kind == 1) ? 0.7f : 0.0f; trainDummy.baseRadius = (trainCfg.kind == 1) ? 1.7f : 1.4f; trainDummy.color = { 148, 163, 184, 255 }; trainDummy.rarity = Rarity::Raro; trainDummy.visualStyle = "none";
+    trainDummy.name = std::string(trainCfg.kind == 1 ? "Boss mobile " : "Sacco fermo ") + std::to_string(trainDummy.hp) + " HP"; trainDummy.desc = "Bersaglio per provare le palle."; trainOppMax = trainDummy.hp;
+}
+
 void PallaGame::StartTrainRound() {
+    BuildTrainOpponent();
     float aim = ((float)(rand() % 1000) / 1000.0f - 0.5f) * 1.2f;   // mira un po' diversa a ogni round
     activeMatch.Init({ { &trainBall, nullptr } }, { { &trainDummy, nullptr } }, false, false, aim, 0, 0, 1.0f, 0.0f);
     activeMatch.training = true;   // niente morte improvvisa
-    for (auto& f : activeMatch.fighters) if (f.def->isDummy) { f.pos = { 0.0f, 0.0f }; f.anchor = f.pos; }   // al centro: le palle a contatto lo colpiscono piu' spesso
-    state = GameState::ARENA;
+    if (trainDummy.isDummy) for (auto& f : activeMatch.fighters) if (f.def->isDummy) { f.pos = { trainCfg.kind == 1 ? 3.0f : 0.0f, 0.0f }; f.anchor = f.pos; }   // sacco fermo al centro: le palle a contatto lo colpiscono piu' spesso
+    trainCurve[std::max(0, std::min(2, trainRound - 1))].clear(); killCam = 0; killCamPlayed = false; state = GameState::ARENA;
 }
 
 void PallaGame::OnTrainRoundEnded() {
-    int dh = 1000; bool killed = false;
-    for (const auto& f : activeMatch.fighters) if (f.def->isDummy) { dh = std::max(0, f.hp); killed = f.hp <= 0; }
-    TrainStat st; st.time = activeMatch.time; st.dmg = 1000 - dh; st.killed = killed;
-    trainStats[std::max(0, std::min(2, trainRound - 1))] = st; SND(killed ? SFX_WIN : SFX_CLICK);
+    int dh = trainOppMax; bool killed = false;
+    for (const auto& f : activeMatch.fighters) if (f.team == 1 && !f.isMinion) { dh = std::max(0, f.hp); killed = f.hp <= 0; break; }
+    TrainStat st; st.time = activeMatch.time; st.dmg = std::max(0, trainOppMax - dh); st.oppMax = trainOppMax; st.killed = killed;
+    int idx = std::max(0, std::min(2, trainRound - 1)); trainStats[idx] = st; trainCurve[idx].push_back((float)st.dmg); SND(killed ? SFX_WIN : SFX_CLICK);
     if (trainRound >= 3) state = GameState::RESULT;
     else { trainRound++; roundBannerTimer = 1.6f; state = GameState::ROUND_END; }
 }
 
-void PallaGame::ExitTraining() { training = false; simSpeed = 1; state = trainReturn; SND(SFX_CLICK); }
+void PallaGame::ExitTraining() { training = false; trainSettings = false; killCam = 0; killCamPlayed = false; simSpeed = 1; state = trainReturn; SND(SFX_CLICK); }
 
 void PallaGame::TrainHud() {
-    int dh = 1000; for (const auto& f : activeMatch.fighters) if (f.def->isDummy) dh = std::max(0, f.hp);
-    int dealt = 1000 - dh; float t = std::max(0.1f, activeMatch.time);
+    int dh = trainOppMax; for (const auto& f : activeMatch.fighters) if (f.team == 1 && !f.isMinion) { dh = std::max(0, f.hp); break; }
+    int dealt = std::max(0, trainOppMax - dh); float t = std::max(0.1f, activeMatch.time);
     Rectangle l = { 14, 12, 300, 56 }; ui.Panel(l, 16, { 10, 16, 32, 218 }, A(Pal::Green, 0.6f), 1.5f);
     ui.Text("CAMPO DI PROVA", l.x + 16, l.y + 8, 13, Pal::Green, true);
     ui.Text(ui.Fit(trainBall.name, 268, 17, true).c_str(), l.x + 16, l.y + 27, 17, Pal::Text, true);
@@ -1150,9 +1378,9 @@ void PallaGame::TrainHud() {
     ui.Panel({ W * 0.5f - 85, 12, 170, 40 }, 20, { 10, 16, 32, 218 }, Pal::Border, 1.2f); ui.TextC(rb, W * 0.5f, 32, 18, Pal::Text, true);
     char tb[40]; std::snprintf(tb, sizeof(tb), "Tempo %d s", (int)std::ceil(std::max(0.0f, 60.0f - activeMatch.time))); ui.TextC(tb, W * 0.5f, 72, 15, Pal::Muted, true);
     Rectangle r = { W - 314.0f, 12, 300, 66 }; ui.Panel(r, 16, { 10, 16, 32, 218 }, A(Pal::Red, 0.6f), 1.5f);
-    ui.Text("SACCO FERMO", r.x + 16, r.y + 8, 13, Pal::Red, true);
-    char hb[32]; std::snprintf(hb, sizeof(hb), "%d / 1000", dh); ui.TextR(hb, r.x + r.width - 16, r.y + 6, 16, Pal::Text, true);
-    ui.Bar({ r.x + 16, r.y + 30, r.width - 32, 10 }, (float)dh / 1000.0f, Pal::Red, { 40, 48, 72, 255 });
+    ui.Text(ui.Fit(trainDummy.name, 170, 13, true).c_str(), r.x + 16, r.y + 8, 13, Pal::Red, true);
+    char hb[32]; std::snprintf(hb, sizeof(hb), "%d / %d", dh, trainOppMax); ui.TextR(hb, r.x + r.width - 16, r.y + 6, 16, Pal::Text, true);
+    ui.Bar({ r.x + 16, r.y + 30, r.width - 32, 10 }, (float)dh / (float)std::max(1, trainOppMax), Pal::Red, { 40, 48, 72, 255 });
     char db[64]; std::snprintf(db, sizeof(db), "Danno %d   -   %.0f al secondo", dealt, (float)dealt / t); ui.Text(db, r.x + 16, r.y + 45, 13, Pal::Muted);
 }
 
@@ -1178,6 +1406,7 @@ static bool ParseShareText(const std::string& text, BallDef& out) {
     if (ps.name.empty() || !HasKeyLine(text, "NAME")) return false;
     BallDef b; b.isCustom = true; b.name = ps.name; b.rarity = ps.rarity; b.hp = ps.hp; b.dmg = ps.dmg; b.speedMult = ps.speed; b.baseRadius = ps.size;
     b.color = ps.color; b.visualStyle = ps.style; b.scriptRules = ps.rules; b.desc = ps.chatMsg;
+    b.regen = ps.regen; b.shield = ps.shield; b.reflect = ps.reflect; b.lifesteal = ps.lifesteal; b.power = ps.power;
     std::istringstream is(text); std::string l;
     while (std::getline(is, l)) {
         size_t i = 0; while (i < l.size() && (l[i] == ' ' || l[i] == '*')) i++;
@@ -1207,4 +1436,358 @@ bool PallaGame::ImportBall() {
 void PallaGame::DeleteBall(BallDef* b) {
     if (!b || !b->isCustom) return;
     b->deleted = true; WriteCustomBalls(); SetToast("Palla \"" + b->name + "\" eliminata"); editTarget = nullptr; delConfirm = 0; state = GameState::COLLECTION; SND(SFX_KO);
+}
+
+
+// ============================================================================
+//  CLASSIFICA DI POTENZA e valutazione di una palla (match simulati in un thread, senza grafica)
+// ============================================================================
+static float RunRate(const BallDef& ball, const std::vector<BallDef>& pool, int matches, unsigned seed, const std::atomic<bool>& cancel, const std::function<void()>& tick) {
+    srand(seed); static const GameAudio none{}; int wins = 0, done = 0;
+    std::vector<int> cand; for (size_t i = 0; i < pool.size(); i++) if (pool[i].id != ball.id) cand.push_back((int)i);
+    if (cand.empty()) return 0.5f;
+    for (int k = 0; k < matches && !cancel.load(); k++) {
+        const BallDef& foe = pool[(size_t)cand[(size_t)rand() % cand.size()]];
+        ArenaMatch m; m.Init({ { &ball, nullptr } }, { { &foe, nullptr } }, false, false, (k & 1) ? -0.3f : 0.3f, 0, 0, 1.0f, 0.0f);
+        float t = 0; while (!m.ended && t < 120.0f && !cancel.load()) { m.Update(1.0f / 60.0f, &none, false); t += 1.0f / 60.0f; }
+        if (cancel.load()) break;
+        done++; if (m.winnerTeam == 0) wins++; tick();
+    }
+    return done ? (float)wins / (float)done : 0.5f;
+}
+
+void PallaGame::StopRate() { rateCancel.store(true); if (rateThread.joinable()) rateThread.join(); rateRunning.store(false); }
+
+void PallaGame::StartTierJob() {
+    if (rateRunning.load()) return; if (rateThread.joinable()) rateThread.join();
+    std::vector<BallDef> pool, all; for (const auto& b : GetBallCatalog()) { if (b.deleted) continue; if (!b.isCustom) pool.push_back(b); all.push_back(b); }
+    const int M = 14; rateKind.store(1); rateTotal.store((int)all.size() * M); rateDone.store(0); rateCancel.store(false); rateOk.store(false); rateFinished.store(false); rateRunning.store(true);
+    rateThread = std::thread([this, pool, all, M]() {
+        std::vector<RateEntry> out; unsigned seed = 1000;
+        for (const auto& b : all) { if (rateCancel.load()) break; float wr = RunRate(b, pool, M, seed++, rateCancel, [this]() { rateDone++; }); out.push_back({ b.id, wr }); }
+        bool ok = !rateCancel.load();
+        { std::lock_guard<std::mutex> lk(rateMx); if (ok) rateResults = std::move(out); }
+        rateOk.store(ok); rateRunning.store(false); rateFinished.store(true);
+    });
+}
+
+void PallaGame::StartEditRate() {
+    if (rateRunning.load()) return; if (rateThread.joinable()) rateThread.join();
+    std::vector<BallDef> pool; for (const auto& b : GetBallCatalog()) if (!b.deleted && !b.isCustom) pool.push_back(b);
+    BallDef ball = editDraft; ball.isDummy = false; ball.frozen = false; editRatedSnap = ScriptText(editDraft); editRated = false;
+    const int M = 24; rateKind.store(2); rateTotal.store(M); rateDone.store(0); rateCancel.store(false); rateOk.store(false); rateFinished.store(false); rateRunning.store(true);
+    rateThread = std::thread([this, pool, ball, M]() {
+        float wr = RunRate(ball, pool, M, 777u, rateCancel, [this]() { rateDone++; }); bool ok = !rateCancel.load();
+        { std::lock_guard<std::mutex> lk(rateMx); if (ok) { rateResults.clear(); rateResults.push_back({ ball.id, wr }); } }
+        rateOk.store(ok); rateRunning.store(false); rateFinished.store(true);
+    });
+}
+
+void PallaGame::ApplySuggestedRarities() {
+    int changed = 0; std::lock_guard<std::mutex> lk(rateMx);
+    for (auto& b : GetBallCatalog()) {
+        if (!b.isCustom || b.deleted) continue;
+        for (const auto& e : rateResults) if (e.id == b.id) { Rarity r = SuggestRarity(e.winrate); if (r != b.rarity) { b.rarity = r; changed++; spriteRefresh.push_back(&b); } }
+    }
+    if (changed > 0) WriteCustomBalls();
+    SetToast(changed > 0 ? "Rarità aggiornata su " + std::to_string(changed) + " palle AI" : "Le tue palle AI hanno già la rarità giusta");
+}
+
+void PallaGame::ScreenTier() {
+    DrawRectangleGradientH(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 5, 8, 18, 170 }, { 5, 8, 18, 70 });
+    TopBar("", true); Rail();
+    float cx = 236, cw = W - cx - 16; bool running = rateRunning.load() && rateKind.load() == 1;
+    ui.Text("CLASSIFICA DI POTENZA", cx, 74, 24, Pal::Gold, true);
+    ui.Text("Ogni palla affronta 14 avversari casuali tra le palle originali. Le soglie delle rarità arrivano da quelle palle.", cx, 104, 13.5f, Pal::Muted);
+    if (running) {
+        ui.Bar({ cx, 134, cw - 150, 18 }, (float)rateDone.load() / (float)std::max(1, rateTotal.load()), Pal::Cyan, { 36, 44, 70, 255 });
+        char pb[64]; std::snprintf(pb, sizeof(pb), "Calcolo in corso... %d/%d match", rateDone.load(), rateTotal.load()); ui.Text(pb, cx, 156, 13.5f, Pal::Muted);
+        if (ui.Button({ cx + cw - 140, 126, 140, 38 }, "STOP", { 170, 40, 60, 255 }, WHITE, 15)) rateCancel.store(true);
+    } else {
+        if (ui.Button({ cx, 126, 250, 40 }, rateHave ? "RICALCOLA CLASSIFICA" : "CALCOLA CLASSIFICA", Pal::Green, { 6, 30, 18, 255 }, 15)) StartTierJob();
+        bool anyCustom = false; for (const auto& b : GetBallCatalog()) if (b.isCustom && !b.deleted) anyCustom = true;
+        if (ui.Button({ cx + 262, 126, 320, 40 }, "ALLINEA RARITÀ DELLE MIE PALLE AI", Pal::PanelHi, Pal::Gold, 14, !rateHave || !anyCustom)) ApplySuggestedRarities();
+    }
+    Rectangle area = { cx, 176, cw, H - 176 - 10 };
+    ui.Panel(area, 14, { 12, 18, 34, 235 }, Pal::Border, 1.2f, false);
+    if (!rateHave) { ui.Wrap("Premi CALCOLA CLASSIFICA per misurare la potenza di tutte le palle (circa 10-30 secondi). Vedrai chi vince di più, un livello da S a D e la rarità che meriterebbe ogni palla.", area.x + 24, area.y + 24, area.width - 48, 15, Pal::Dim); return; }
+    struct Row { const BallDef* d; float wr; }; std::vector<Row> rows;
+    { std::lock_guard<std::mutex> lk(rateMx); for (const auto& e : rateResults) for (const auto& b : GetBallCatalog()) if (!b.deleted && b.id == e.id) rows.push_back({ &b, e.winrate }); }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.wr > b.wr; });
+    float rowH = 54, contentH = rows.size() * rowH + 8, maxScroll = std::max(0.0f, contentH - area.height); const InputState& in = ui.in;
+    if (ui.enabled && ui.Inside(area, in.pos)) tierScroll -= in.wheel * 60.0f;
+    if (ui.enabled && in.down && ui.Inside(area, in.pressPos)) tierScroll -= in.dragDy;
+    tierScroll = std::max(0.0f, std::min(maxScroll, tierScroll));
+    ui.ScissorBegin({ area.x + 2, area.y + 2, area.width - 4, area.height - 4 });
+    for (size_t i = 0; i < rows.size(); i++) {
+        float y = area.y + 4 + i * rowH - tierScroll; if (y + rowH < area.y || y > area.y + area.height) continue;
+        const Row& r = rows[i]; Rectangle rr = { area.x + 8, y, area.width - 16, rowH - 6 }; char tl = TierLetter(r.wr); Rarity sug = SuggestRarity(r.wr);
+        DrawRectangleRounded(rr, 0.22f, 8, (i & 1) ? Color{ 20, 28, 50, 255 } : Color{ 17, 24, 44, 255 });
+        char nb[12]; std::snprintf(nb, sizeof(nb), "%d", (int)i + 1); ui.TextC(nb, rr.x + 24, rr.y + rr.height * 0.5f, 16, Pal::Muted, true);
+        const RenderTexture2D* rt = GetSprite(r.d); Rectangle sp = { rr.x + 46, rr.y + 1, rr.height - 2, rr.height - 2 };
+        if (rt) DrawSprite(*rt, sp); else ui.Orb(sp.x + sp.width * 0.5f, sp.y + sp.height * 0.5f, 14, r.d->color);
+        float nx = rr.x + 46 + rr.height + 8; ui.Text(ui.Fit(r.d->name, 190, 16, true).c_str(), nx, rr.y + 8, 16, Pal::Text, true);
+        if (r.d->isCustom) ui.Pill({ nx, rr.y + 29, 28, 16 }, "AI", Pal::Cyan, { 8, 22, 34, 255 }, 10.5f);
+        float px = nx + 200; const char* an = RarityName(r.d->rarity); float aw = ui.Measure(an, 11.5f, true).x + 18;
+        ui.Pill({ px, rr.y + 17, aw, 20 }, an, RarityColor(r.d->rarity), (r.d->rarity == Rarity::Ultra || r.d->rarity == Rarity::Leggendario || r.d->rarity == Rarity::Raro) ? Color{ 12, 16, 28, 255 } : WHITE, 11.5f);
+        float sx = px + 112;
+        if (sug != r.d->rarity) { ui.Text(">", sx, rr.y + 14, 18, Pal::Gold, true); const char* sn = RarityName(sug); float sw = ui.Measure(sn, 11.5f, true).x + 18;
+            DrawRectangleRounded({ sx + 20, rr.y + 17, sw, 20 }, 1.0f, 8, A(RarityColor(sug), 0.25f)); DrawRectangleRoundedLinesEx({ sx + 20, rr.y + 17, sw, 20 }, 1.0f, 8, 1.5f, Pal::Gold); ui.TextC(sn, sx + 20 + sw * 0.5f, rr.y + 27, 11.5f, Pal::Gold, true); }
+        else ui.Text("in linea", sx + 4, rr.y + 17, 13, Pal::Dim);
+        float bx = sx + 150, bw = std::max(60.0f, rr.x + rr.width - 120 - bx);
+        ui.Bar({ bx, rr.y + 19, bw, 14 }, r.wr, TierColor(tl), { 36, 44, 70, 255 });
+        char pc[16]; std::snprintf(pc, sizeof(pc), "%d%%", (int)std::floor(r.wr * 100.0f + 0.5f)); ui.TextR(pc, rr.x + rr.width - 58, rr.y + 14, 17, Pal::Text, true);
+        char tls[2] = { tl, 0 }; DrawCircleV({ rr.x + rr.width - 28, rr.y + rr.height * 0.5f }, 18, A(TierColor(tl), 0.22f)); ui.TextC(tls, rr.x + rr.width - 28, rr.y + rr.height * 0.5f, 22, TierColor(tl), true);
+    }
+    ui.ScissorEnd();
+}
+
+
+// Riga statistica con slider e pulsanti - / + (tieni premuto per scorrere veloce). Ritorna il nuovo valore.
+float PallaGame::StatRow(int id, const char* label, float v, float hmin, float hmax, float smin, float smax, float step, const char* fmt, Color c, Rectangle r, bool isInt, bool* changedOut) {
+    char t[24]; std::snprintf(t, sizeof(t), fmt, v); ui.Text(label, r.x + 2, r.y, 12, Pal::Muted, true); ui.TextR(t, r.x + r.width - 2, r.y - 2, 16, Pal::Text, true);
+    Rectangle mb = { r.x, r.y + 18, 30, 30 }, pb = { r.x + r.width - 30, r.y + 18, 30, 30 }, sr = { r.x + 36, r.y + 16, r.width - 72, 34 };
+    float nv = v; bool changed = false;
+    auto stepBtn = [&](Rectangle b, const char* lab, int bid, int dir) {
+        bool clicked = ui.Button(b, lab, Pal::PanelHi, Pal::Text, 17); int n = 0;
+        if (ui.Held(b)) { if (editHoldId != bid) { editHoldId = bid; editHoldT = 0; editHoldFired = 0; } editHoldT += frameDt;
+            if (editHoldT > 0.45f) { int ticks = (int)((editHoldT - 0.45f) / 0.05f) + 1; if (ticks > editHoldFired) { n = ticks - editHoldFired; editHoldFired = ticks; } } }
+        if (clicked && editHoldFired == 0) n = 1;
+        if (n > 0) { nv = ClampF(nv + dir * step * (float)n * (n > 6 ? 2.0f : 1.0f), hmin, hmax); changed = true; }
+    };
+    stepBtn(mb, "-", id * 2, -1); stepBtn(pb, "+", id * 2 + 1, +1);
+    float sv = ClampF(nv, smin, smax); if (ui.Slider(sr, sv, smin, smax, c, isInt)) { nv = sv; changed = true; }
+    if (isInt) nv = std::floor(nv + 0.5f); else nv = std::floor(nv * 100.0f + 0.5f) / 100.0f;
+    if (changedOut) *changedOut = changed; return nv;
+}
+
+// Impostazioni della prova: avversario, HP e scudo del sacco. La partita e' in pausa finche' e' aperto.
+void PallaGame::TrainSettingsModal() {
+    ui.enabled = true; DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 190 });
+    Rectangle r = { W * 0.5f - 290, std::max(10.0f, H * 0.5f - 215), 580, 430 }; ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Gold, 0.7f), 1.8f);
+    ui.Text("Impostazioni della prova", r.x + 26, r.y + 18, 22, Pal::Text, true);
+    ui.Text("Il round riparte da capo con le nuove impostazioni.", r.x + 26, r.y + 48, 13.5f, Pal::Muted);
+    static const char* kn[3] = { "Sacco fermo", "Boss mobile", "Palla del gioco" }; float cw = (r.width - 52 - 16) / 3.0f;
+    for (int i = 0; i < 3; i++) if (ui.Chip({ r.x + 26 + i * (cw + 8), r.y + 78, cw, 34 }, kn[i], i == 2 ? Pal::Red : Pal::Cyan, trainCfg.kind == i, 14)) trainCfg.kind = i;
+    float y = r.y + 128;
+    if (trainCfg.kind < 2) {
+        bool ch = false; float v = StatRow(901, "VITA DEL BERSAGLIO", (float)trainCfg.hp, 10, 20000, 100, 3000, 50, "%.0f", Pal::Red, { r.x + 26, y, r.width - 52, 62 }, true, &ch); if (ch) trainCfg.hp = (int)v;
+        v = StatRow(902, "SCUDO DEL BERSAGLIO", (float)trainCfg.shield, 0, 5000, 0, 1000, 25, "%.0f", { 56, 189, 248, 255 }, { r.x + 26, y + 70, r.width - 52, 62 }, true, &ch); if (ch) trainCfg.shield = (int)v;
+        ui.Wrap(trainCfg.kind == 1 ? "Il boss di prova si muove e rimbalza ma non fa danno: utile per provare mira, proiettili e inseguimenti." : "Il sacco fermo sta al centro e non fa danno: ideale per misurare i danni al secondo.", r.x + 26, y + 142, r.width - 52, 13.5f, Pal::Dim);
+    } else {
+        std::vector<const BallDef*> live; for (const auto& b : GetBallCatalog()) if (!b.deleted) live.push_back(&b);
+        if (!live.empty()) {
+            trainCfg.ballIdx = ((trainCfg.ballIdx % (int)live.size()) + (int)live.size()) % (int)live.size(); const BallDef* o = live[trainCfg.ballIdx];
+            Rectangle card = { r.x + 26, y, r.width - 52, 96 }; ui.Panel(card, 14, { 22, 30, 54, 255 }, A(RarityColor(o->rarity), 0.6f), 1.5f, false);
+            if (ui.Button({ card.x + 8, card.y + 28, 40, 40 }, "<", Pal::PanelHi, Pal::Text, 20)) trainCfg.ballIdx--;
+            if (ui.Button({ card.x + card.width - 48, card.y + 28, 40, 40 }, ">", Pal::PanelHi, Pal::Text, 20)) trainCfg.ballIdx++;
+            const RenderTexture2D* rt = GetSprite(o); Rectangle sp = { card.x + 62, card.y + 4, 88, 88 }; if (rt) DrawSprite(*rt, sp); else ui.Orb(sp.x + 44, sp.y + 44, 22, o->color);
+            ui.Text(ui.Fit(o->name, card.width - 230, 20, true).c_str(), card.x + 162, card.y + 18, 20, Pal::Text, true);
+            char sb[64]; std::snprintf(sb, sizeof(sb), "HP %d    DMG %d    %s", o->hp, o->dmg, RarityName(o->rarity)); ui.Text(sb, card.x + 162, card.y + 50, 14, { 150, 190, 240, 255 }, true);
+            char ib[24]; std::snprintf(ib, sizeof(ib), "%d / %d", trainCfg.ballIdx + 1, (int)live.size()); ui.TextC(ib, card.x + card.width - 28, card.y + 82, 12.5f, Pal::Dim, false);
+        }
+        ui.Wrap("L'avversario combatte davvero: può farti danno e persino batterti. Utile per confrontare due palle una contro l'altra.", r.x + 26, y + 110, r.width - 52, 13.5f, Pal::Dim);
+    }
+    if (ui.Button({ r.x + 26, r.y + r.height - 70, 330, 52 }, "APPLICA E RIAVVIA IL ROUND", Pal::Green, { 6, 30, 18, 255 }, 17)) { trainSettings = false; StartTrainRound(); SND(SFX_CLICK); return; }
+    if (ui.Button({ r.x + r.width - 186, r.y + r.height - 70, 160, 52 }, "Chiudi", Pal::PanelHi, Pal::Text, 17)) { trainSettings = false; SND(SFX_CLICK); }
+}
+
+
+// ============================================================================
+//  IMPOSTAZIONI
+// ============================================================================
+void PallaGame::ScreenSettings() {
+    DrawRectangle(0, 0, (int)std::ceil(W), 58, { 8, 12, 24, 235 }); DrawRectangle(0, 57, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
+    if (ui.Button({ 14, 9, 118, 40 }, "Indietro", Pal::PanelHi, Pal::Text, 16)) { Go(GameState::LOBBY); return; }
+    ui.Text("IMPOSTAZIONI", 148, 14, 26, Pal::Text, true);
+    Rectangle r = { W * 0.5f - 340, 74, 680, H - 90 }; ui.Panel(r, 20, { 14, 20, 38, 240 }, Pal::Border, 1.3f);
+    float x = r.x + 30, w = r.width - 60, y = r.y + 22; bool ch = false;
+    float v = StatRow(950, "VOLUME DEGLI EFFETTI", opt.volume * 100.0f, 0, 100, 0, 100, 5, "%.0f", Pal::Cyan, { x, y, w - 150, 62 }, true, &ch); if (ch) { opt.volume = v / 100.0f; ApplySettings(); WriteSettings(); }
+    if (ui.Button({ x + w - 130, y + 14, 130, 40 }, soundOn ? "Audio ON" : "Audio OFF", soundOn ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 15)) { soundOn = !soundOn; WriteSettings(); }
+    y += 84; ui.Text("FLUIDITÀ (FOTOGRAMMI AL SECONDO)", x, y, 12, Pal::Muted, true);
+    static const int fpsv[3] = { 30, 60, 120 }; static const char* fpsn[3] = { "30  (risparmio)", "60  (consigliato)", "120  (schermi veloci)" };
+    for (int i = 0; i < 3; i++) if (ui.Chip({ x + i * ((w - 16) / 3.0f + 8), y + 18, (w - 16) / 3.0f, 34 }, fpsn[i], Pal::Green, opt.fps == fpsv[i], 13.5f)) { opt.fps = fpsv[i]; ApplySettings(); WriteSettings(); }
+    ui.Text("Su 120 il gioco è più fluido ma consuma più batteria.", x, y + 58, 12.5f, Pal::Dim);
+    y += 94; ui.Text("TEMA DELL'ARENA", x, y, 12, Pal::Muted, true);
+    static const char* thn[4] = { "Neon", "Lava", "Ghiaccio", "Foresta" }; const Color thc[4] = { Pal::Cyan, Pal::Orange, { 150, 220, 255, 255 }, Pal::Green };
+    for (int i = 0; i < 4; i++) if (ui.Chip({ x + i * ((w - 24) / 4.0f + 8), y + 18, (w - 24) / 4.0f, 34 }, thn[i], thc[i], opt.theme == i, 14)) { opt.theme = i; ApplySettings(); WriteSettings(); }
+    y += 74;
+    if (ui.Button({ x, y, w / 2 - 6, 46 }, opt.killcam ? "Rallenty sull'ultimo colpo: SÌ" : "Rallenty sull'ultimo colpo: NO", opt.killcam ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14.5f)) { opt.killcam = !opt.killcam; WriteSettings(); }
+    if (ui.Button({ x + w / 2 + 6, y, w / 2 - 6, 46 }, opt.vibration ? "Vibrazione: SÌ" : "Vibrazione: NO", opt.vibration ? Color{ 28, 92, 62, 255 } : Pal::PanelHi, Pal::Text, 14.5f)) { opt.vibration = !opt.vibration; WriteSettings(); if (opt.vibration) NativeVibrate(40); }
+    ui.Wrap("Il tema cambia colori di pavimento, muri e sfondo. Il rallenty mostra l'ultimo colpo con uno zoom prima di passare al round successivo. La vibrazione funziona solo su Android.", x, y + 62, w, 13, Pal::Dim);
+}
+
+
+// Test della rete: DNS e HTTPS verso Gemini con i tempi, per capire se il problema e' il telefono/la rete o altro.
+void PallaGame::DiagModal() {
+    ui.enabled = true; DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 190 });
+    Rectangle r = { W * 0.5f - 290, std::max(10.0f, H * 0.5f - 190), 580, 380 }; ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Cyan, 0.7f), 1.8f);
+    ui.Text("Test della rete", r.x + 26, r.y + 18, 22, Pal::Text, true);
+    std::string t; { std::lock_guard<std::mutex> lk(g_diagMx); t = g_diagText; }
+    bool busy = g_diagBusy.load();
+    if (busy) { char b[48]; std::snprintf(b, sizeof(b), "Controllo in corso%.*s", 1 + (int)(globalTime * 3.0f) % 3, "..."); ui.Text(b, r.x + 26, r.y + 64, 17, Pal::Cyan); }
+    else ui.Wrap(t.empty() ? "Nessun risultato." : t, r.x + 26, r.y + 64, r.width - 52, 16, Pal::Text, true, false, 8);
+    ui.Wrap("Se DNS o HTTPS danno errore, il problema è la connessione del telefono (Wi-Fi, DNS privato, VPN, blocca-pubblicità o risparmio dati). Se sono ok ma l'AI fallisce, mandami il messaggio d'errore completo.", r.x + 26, r.y + r.height - 150, r.width - 52, 13.5f, Pal::Dim);
+    if (ui.Button({ r.x + 26, r.y + r.height - 70, 200, 50 }, "Riprova", Pal::Cyan, { 6, 24, 34, 255 }, 17, busy)) StartDiag();
+    if (ui.Button({ r.x + r.width - 186, r.y + r.height - 70, 160, 50 }, "Chiudi", Pal::PanelHi, Pal::Text, 17)) diagOpen = false;
+}
+
+
+// ============================================================================
+//  EDITOR MANUALE DELLE ABILITA' (senza AI): QUANDO scatta, COSA fa, con quali PARAMETRI
+// ============================================================================
+namespace {
+enum { P_AMT = 1, P_CNT = 2, P_DUR = 4, P_RAD = 8, P_SPD = 16, P_BNC = 32, P_HOME = 64, P_PIERCE = 128, P_TRACK = 256 };
+enum { CH_POS = 1, CH_TGT_ES = 2, CH_TGT_NA = 4, CH_STAT = 8, CH_HAZ = 16, CH_GRAV = 32, CH_TELE = 64 };
+struct ActUi { const char* name; const char* label; int cat; int params; int chips; };
+const ActUi kActs[] = {
+    { "PROJ", "Proiettili", 0, P_AMT | P_CNT | P_SPD | P_RAD | P_BNC | P_HOME | P_PIERCE, 0 }, { "LASER", "Laser rimbalzanti", 0, P_AMT | P_CNT | P_BNC, 0 },
+    { "ULTRA_BEAM", "Raggio continuo", 0, P_AMT | P_DUR | P_BNC | P_TRACK, 0 }, { "DAMAGE", "Danno diretto", 0, P_AMT, CH_TGT_NA },
+    { "EXPLODE", "Esplosione", 0, P_AMT | P_RAD, 0 }, { "SHOCKWAVE", "Onda d'urto", 0, P_AMT | P_RAD, 0 },
+    { "HEAL", "Cura", 1, P_AMT, 0 }, { "STEAL_HP", "Ruba vita", 1, P_AMT, 0 }, { "ADD_STAT", "Potenziamento", 1, P_AMT, CH_STAT },
+    { "TELEPORT", "Teletrasporto", 2, 0, CH_TELE }, { "DASH", "Scatto", 2, P_SPD, 0 }, { "INVERT_VEL", "Inverti rotta", 2, 0, CH_TGT_ES },
+    { "SET_POS", "Sposta in un punto", 2, 0, CH_POS }, { "SET_VEL", "Cambia direzione", 2, 0, CH_GRAV },
+    { "STUN", "Stordimento", 3, P_DUR, CH_TGT_ES }, { "SLOW", "Rallentamento", 3, P_DUR, CH_TGT_ES }, { "POISON", "Veleno", 3, P_AMT | P_DUR, 0 },
+    { "PULL", "Attira il nemico", 3, P_SPD, 0 }, { "PUSH", "Respingi il nemico", 3, P_SPD, 0 }, { "TIME_SCALE", "Tempo lento o fermo", 3, P_AMT | P_DUR, CH_TGT_NA },
+    { "GRAVITY_FLIP", "Gravità", 3, P_DUR, CH_GRAV }, { "FREEZE_PROJ", "Cancella i proiettili", 3, 0, 0 },
+    { "BLACK_HOLE", "Buco nero", 4, P_AMT | P_DUR | P_RAD | P_SPD, CH_POS }, { "WALL_BARRIER", "Muro temporaneo", 4, P_DUR, CH_POS },
+    { "HAZARD", "Trappola o zona", 4, P_AMT | P_DUR | P_RAD, CH_HAZ | CH_POS }, { "SPAWN_MINION", "Cloni", 4, P_AMT | P_CNT, 0 }, { "SPAWN_TURRET", "Torretta", 4, P_AMT | P_DUR, 0 },
+    { "STEAL_ABILITY", "Ruba l'abilità", 5, 0, 0 }, { "SET_VAR", "Imposta variabile", 5, P_AMT, 0 }, { "DRAW_FX", "Mostra un testo", 5, 0, 0 },
+};
+const int kNumActs = (int)(sizeof(kActs) / sizeof(kActs[0]));
+const char* kCatName[6] = { "Attacco", "Cura e potenziamenti", "Movimento", "Controllo", "Zone ed evocazioni", "Speciali" };
+const char* kTrigName[8] = { "All'inizio", "Ogni tot secondi", "Sempre", "Sul muro", "Al colpo", "Se colpita", "Se uccide", "Quando (condizione)" };
+const char* kTrigTip[8] = { "Una volta all'inizio del round", "A intervalli regolari", "Ogni istante (solo effetti leggeri)", "Ogni volta che rimbalzi sul muro", "Quando colpisci il nemico", "Quando subisci danno", "Quando elimini un nemico", "Appena la condizione diventa vera" };
+struct CondP { const char* label; const char* expr; };
+const CondP kConds[10] = { { "Vita sotto 75%", "hppct<75" }, { "Vita sotto 50%", "hppct<50" }, { "Vita sotto 25%", "hppct<25" }, { "Vita sopra 75%", "hppct>75" }, { "Nemico vicino", "dist<4" },
+                           { "Nemico lontano", "dist>7" }, { "Nemico quasi morto", "ehppct<30" }, { "Dopo 10 secondi", "time>10" }, { "Dopo 3 rimbalzi", "bounces>=3" }, { "Dopo 5 colpi dati", "hits>=5" } };
+struct PosP { const char* label; const char* x; const char* y; };
+const PosP kPos[4] = { { "Sul nemico", "ex", "ey" }, { "Su di me", "x", "y" }, { "Al centro", "0", "0" }, { "A caso", "rand(-5,5)", "rand(-5,5)" } };
+const PosP kGrav[4] = { { "Verso il basso", "0", "9" }, { "Verso l'alto", "0", "-9" }, { "Verso sinistra", "-9", "0" }, { "Verso destra", "9", "0" } };
+const char* kStatId[9] = { "hp", "maxhp", "dmg", "speed", "r", "blades", "shield", "regen", "reflect" };
+const char* kStatNm[9] = { "Vita", "Vita massima", "Danno", "Velocità", "Taglia", "Lame", "Scudo", "Rigenerazione", "Riflesso" };
+const char* kHazId[8] = { "web", "darkweb", "frost", "acid", "shackle", "dice", "spike", "bomb" };
+const char* kHazNm[8] = { "Ragnatela", "Rag. scura", "Ghiaccio", "Acido", "Catene", "Dadi", "Spuntoni", "Bomba" };
+std::string FmtNum(float v, bool isInt) { char b[24]; if (isInt) std::snprintf(b, sizeof(b), "%d", (int)std::floor(v + 0.5f)); else { std::snprintf(b, sizeof(b), "%.2f", v); std::string t = b; while (t.size() > 1 && t.back() == '0') t.pop_back(); if (!t.empty() && t.back() == '.') t.pop_back(); return t; } return b; }
+bool IsNum(const std::string& s, float& out) { if (s.empty()) return false; char* e = nullptr; float v = std::strtof(s.c_str(), &e); if (e == s.c_str() || *e != '\0') return false; out = v; return true; }
+const ActUi* FindAct(const std::string& name) { for (int i = 0; i < kNumActs; i++) if (name == kActs[i].name) return &kActs[i]; return nullptr; }
+// valori sensati quando si sceglie un'azione
+void ActDefaults(ScriptRule& r, const ActUi& a) {
+    ScriptRule d; d.trig = r.trig; d.cond = r.cond; d.interval = r.interval; d.once = r.once; d.act = ParseActName(a.name); r = d;
+    std::string n = a.name;
+    if (n == "PROJ") { r.amt = "8"; r.cnt = "1"; r.spd = "13"; r.rad = "0.28"; }
+    else if (n == "LASER") { r.amt = "8"; r.cnt = "2"; r.bnc = 2; }
+    else if (n == "ULTRA_BEAM") { r.amt = "3"; r.dur = "2"; r.bnc = 2; }
+    else if (n == "DAMAGE") r.amt = "10";
+    else if (n == "EXPLODE" || n == "SHOCKWAVE") { r.amt = "15"; r.rad = "3"; }
+    else if (n == "HEAL") r.amt = "10";
+    else if (n == "STEAL_HP") r.amt = "8";
+    else if (n == "ADD_STAT") { r.strArg = "shield"; r.amt = "20"; }
+    else if (n == "TELEPORT") r.target = "behind";
+    else if (n == "DASH") r.spd = "22";
+    else if (n == "INVERT_VEL") r.target = "enemy";
+    else if (n == "SET_POS") { r.x = "0"; r.y = "0"; }
+    else if (n == "SET_VEL") { r.x = "9"; r.y = "0"; }
+    else if (n == "STUN" || n == "SLOW") r.dur = "1.5";
+    else if (n == "POISON") { r.amt = "4"; r.dur = "4"; }
+    else if (n == "PULL" || n == "PUSH") r.spd = "20";
+    else if (n == "TIME_SCALE") { r.amt = "0"; r.dur = "2"; }
+    else if (n == "GRAVITY_FLIP") { r.dur = "2"; r.x = "0"; r.y = "9"; }
+    else if (n == "BLACK_HOLE") { r.x = "ex"; r.y = "ey"; r.amt = "4"; r.dur = "3"; r.rad = "3"; r.spd = "12"; }
+    else if (n == "WALL_BARRIER") { r.x = "0"; r.y = "0"; r.dur = "3"; r.w = "4"; r.h = "1"; }
+    else if (n == "HAZARD") { r.strArg = "bomb"; r.x = "ex"; r.y = "ey"; r.amt = "10"; r.rad = "1"; r.dur = "3"; }
+    else if (n == "SPAWN_MINION") { r.cnt = "2"; r.amt = "25"; }
+    else if (n == "SPAWN_TURRET") { r.amt = "6"; r.dur = "5"; }
+    else if (n == "SET_VAR") r.amt = "1";
+    else if (n == "DRAW_FX") r.strArg = "!";
+}
+}
+
+void PallaGame::OpenRuleEditor(int idx) {
+    ruleIdx = idx; rulePage = 0;
+    if (idx >= 0 && idx < (int)editDraft.scriptRules.size()) ruleDraft = editDraft.scriptRules[idx];
+    else { ruleDraft = ScriptRule{}; ruleDraft.trig = VmTrig::EVERY; ruleDraft.interval = "2"; ActDefaults(ruleDraft, kActs[0]); }
+    const ActUi* a = FindAct(VmActName(ruleDraft.act)); ruleCat = a ? a->cat : 0; ruleEdit = true; SND(SFX_CLICK);
+}
+
+void PallaGame::RuleEditorModal() {
+    ui.enabled = true; const InputState& in = ui.in; (void)in;
+    DrawRectangle(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 3, 5, 12, 200 });
+    Rectangle r = { W * 0.5f - 360, std::max(8.0f, H * 0.5f - 275), 720, std::min(550.0f, H - 16.0f) }; ui.Panel(r, 22, { 16, 23, 42, 255 }, A(Pal::Green, 0.7f), 1.8f);
+    ui.Text(ruleIdx < 0 ? "Nuova abilità" : "Modifica abilità", r.x + 24, r.y + 14, 22, Pal::Text, true);
+    ui.Text(ui.Fit(RuleSummary(ruleDraft), r.width - 48, 14).c_str(), r.x + 24, r.y + 44, 14, Pal::Cyan, true);
+    static const char* pages[3] = { "1  QUANDO", "2  COSA FA", "3  PARAMETRI" }; float tw = (r.width - 48 - 16) / 3.0f;
+    for (int i = 0; i < 3; i++) if (ui.Chip({ r.x + 24 + i * (tw + 8), r.y + 68, tw, 32 }, pages[i], Pal::Green, rulePage == i, 13.5f)) rulePage = i;
+    float x = r.x + 24, w = r.width - 48, y = r.y + 114, footY = r.y + r.height - 66;
+    // selezione a chip: ritorna l'indice premuto o -1
+    auto chips = [&](float cy, int n, int cols, int sel, const std::function<const char*(int)>& label, Color c) -> int {
+        int hit = -1; float cw = (w - (cols - 1) * 8.0f) / cols;
+        for (int i = 0; i < n; i++) { Rectangle cr = { x + (i % cols) * (cw + 8), cy + (i / cols) * 36.0f, cw, 30 }; if (ui.Chip(cr, label(i), c, sel == i, 12.5f)) hit = i; }
+        return hit;
+    };
+    auto rows = [](int n, int cols) { return (n + cols - 1) / cols; };
+    auto numRow = [&](int id, const char* label, std::string& field, float def, float mn, float mx, float step, bool isInt, Rectangle rr) {
+        float cur; if (!IsNum(field, cur)) {
+            ui.Text(label, rr.x + 2, rr.y, 12, Pal::Muted, true); ui.Text(ui.Fit("formula: " + field, rr.width - 130, 13).c_str(), rr.x + 2, rr.y + 24, 13, Pal::Gold);
+            if (ui.Button({ rr.x + rr.width - 120, rr.y + 16, 120, 30 }, "Usa un numero", Pal::PanelHi, Pal::Text, 12)) field = FmtNum(def, isInt); return; }
+        bool ch = false; float v = StatRow(id, label, std::max(mn, std::min(mx, cur)), mn, mx, mn, mx, step, isInt ? "%.0f" : "%.2f", Pal::Cyan, rr, isInt, &ch); if (ch) field = FmtNum(v, isInt);
+    };
+
+    if (rulePage == 0) {   // ---------- QUANDO ----------
+        ui.Text("QUANDO SCATTA", x, y, 12, Pal::Green, true); y += 18;
+        int t = chips(y, 8, 4, (int)ruleDraft.trig, [&](int i) { return kTrigName[i]; }, Pal::Cyan); if (t >= 0) ruleDraft.trig = (VmTrig)t; y += rows(8, 4) * 36.0f + 4;
+        ui.Text(kTrigTip[(int)ruleDraft.trig], x, y, 13, Pal::Muted); y += 26;
+        if (ruleDraft.trig == VmTrig::EVERY) numRow(801, "OGNI QUANTI SECONDI", ruleDraft.interval, 2.0f, 0.2f, 30.0f, 0.1f, false, { x, y, w, 62 });
+        else if (ruleDraft.trig == VmTrig::WHEN) {
+            ui.Text("CONDIZIONE", x, y, 12, Pal::Green, true); y += 18; int sel = -1; for (int i = 0; i < 10; i++) if (ruleDraft.cond == kConds[i].expr) sel = i;
+            int c = chips(y, 10, 5, sel, [&](int i) { return kConds[i].label; }, Pal::Orange); if (c >= 0) ruleDraft.cond = kConds[c].expr; y += rows(10, 5) * 36.0f + 4;
+            ui.Text(("Formula attuale:  " + ruleDraft.cond).c_str(), x, y, 13, Pal::Muted); y += 22;
+        }
+        if (ui.Chip({ x, std::max(y + 10, r.y + 330.0f), 260, 32 }, ruleDraft.once ? "Una sola volta: SÌ" : "Una sola volta: NO", Pal::Gold, ruleDraft.once, 13)) ruleDraft.once = !ruleDraft.once;
+    } else if (rulePage == 1) {   // ---------- COSA FA ----------
+        ui.Text("CATEGORIA", x, y, 12, Pal::Green, true); y += 18;
+        int c = chips(y, 6, 3, ruleCat, [&](int i) { return kCatName[i]; }, Pal::Purple); if (c >= 0) ruleCat = c; y += rows(6, 3) * 36.0f + 8;
+        ui.Text("AZIONE", x, y, 12, Pal::Green, true); y += 18;
+        std::vector<int> idx; for (int i = 0; i < kNumActs; i++) if (kActs[i].cat == ruleCat) idx.push_back(i); int sel = -1; for (size_t k = 0; k < idx.size(); k++) if (ruleDraft.act == ParseActName(kActs[idx[k]].name)) sel = (int)k;
+        int a = chips(y, (int)idx.size(), 3, sel, [&](int k) { return kActs[idx[k]].label; }, Pal::Cyan); if (a >= 0) ActDefaults(ruleDraft, kActs[idx[a]]);
+    } else {   // ---------- PARAMETRI ----------
+        const ActUi* a = FindAct(VmActName(ruleDraft.act)); if (!a) a = &kActs[0];
+        ui.Text(a->label, x, y, 17, Pal::Text, true); y += 28;
+        if (a->chips & CH_TGT_ES) { ui.Text("SU CHI", x, y, 12, Pal::Green, true); y += 16; int sel = (ruleDraft.target == "self") ? 1 : 0; static const char* nm[2] = { "Il nemico", "Me stesso" };
+            int c = chips(y, 2, 2, sel, [&](int i) { return nm[i]; }, Pal::Cyan); if (c >= 0) ruleDraft.target = (c == 1) ? (std::string(a->name) == "INVERT_VEL" ? "self" : "self") : (std::string(a->name) == "INVERT_VEL" ? "enemy" : "nearest"); y += 38; }
+        if (a->chips & CH_TGT_NA) { ui.Text("SU CHI", x, y, 12, Pal::Green, true); y += 16; int sel = (ruleDraft.target == "all") ? 1 : 0; static const char* nm[2] = { "Il nemico", "Tutti (anche me)" };
+            int c = chips(y, 2, 2, sel, [&](int i) { return nm[i]; }, Pal::Cyan); if (c >= 0) ruleDraft.target = (c == 1) ? "all" : "nearest"; y += 38; }
+        if (a->chips & CH_STAT) { ui.Text("COSA POTENZIA (valore negativo = toglie)", x, y, 12, Pal::Green, true); y += 16; int sel = -1; for (int i = 0; i < 9; i++) if (ruleDraft.strArg == kStatId[i]) sel = i;
+            int c = chips(y, 9, 5, sel, [&](int i) { return kStatNm[i]; }, Pal::Green); if (c >= 0) ruleDraft.strArg = kStatId[c]; y += rows(9, 5) * 36.0f + 2; }
+        if (a->chips & CH_HAZ) { ui.Text("TIPO DI ZONA", x, y, 12, Pal::Green, true); y += 16; int sel = -1; for (int i = 0; i < 8; i++) if (ruleDraft.strArg == kHazId[i]) sel = i;
+            int c = chips(y, 8, 4, sel, [&](int i) { return kHazNm[i]; }, Pal::Orange); if (c >= 0) ruleDraft.strArg = kHazId[c]; y += rows(8, 4) * 36.0f + 2; }
+        if (a->chips & CH_POS) { ui.Text("DOVE", x, y, 12, Pal::Green, true); y += 16; int sel = -1; for (int i = 0; i < 4; i++) if (ruleDraft.x == kPos[i].x && ruleDraft.y == kPos[i].y) sel = i;
+            int c = chips(y, 4, 4, sel, [&](int i) { return kPos[i].label; }, Pal::Pink); if (c >= 0) { ruleDraft.x = kPos[c].x; ruleDraft.y = kPos[c].y; } y += 38; }
+        if (a->chips & CH_TELE) { ui.Text("DOVE", x, y, 12, Pal::Green, true); y += 16; int sel = (ruleDraft.target == "behind") ? 0 : (ruleDraft.x == "0" ? 1 : (ruleDraft.x == "rand(-5,5)" ? 2 : -1)); static const char* nm[3] = { "Dietro al nemico", "Al centro", "A caso" };
+            int c = chips(y, 3, 3, sel, [&](int i) { return nm[i]; }, Pal::Pink); if (c == 0) ruleDraft.target = "behind"; else if (c == 1) { ruleDraft.target = "nearest"; ruleDraft.x = "0"; ruleDraft.y = "0"; } else if (c == 2) { ruleDraft.target = "nearest"; ruleDraft.x = "rand(-5,5)"; ruleDraft.y = "rand(-5,5)"; } y += 38; }
+        if (a->chips & CH_GRAV) { ui.Text(std::string(a->name) == "SET_VEL" ? "NUOVA DIREZIONE" : "DIREZIONE DELLA SPINTA", x, y, 12, Pal::Green, true); y += 16; int sel = -1; for (int i = 0; i < 4; i++) if (ruleDraft.x == kGrav[i].x && ruleDraft.y == kGrav[i].y) sel = i;
+            int c = chips(y, 4, 4, sel, [&](int i) { return kGrav[i].label; }, Pal::Pink); if (c >= 0) { ruleDraft.x = kGrav[c].x; ruleDraft.y = kGrav[c].y; } y += 38; }
+        // numeri
+        int pm = a->params; float colW = (w - 20) / 2.0f; int k = 0; const std::string an = a->name;
+        auto place = [&]() { Rectangle rr = { x + (k % 2) * (colW + 20), y + (k / 2) * 62.0f, colW, 62 }; k++; return rr; };
+        if (pm & P_AMT) { const char* lb = an == "TIME_SCALE" ? "TEMPO DEL NEMICO (0 = fermo, 1 = normale)" : (an == "ADD_STAT" ? "VARIAZIONE" : (an == "HEAL" ? "CURA (HP)" : (an == "POISON" ? "DANNO AL SECONDO" : (an == "SPAWN_MINION" ? "VITA DEI CLONI" : (an == "BLACK_HOLE" ? "DANNO AL SECONDO" : (an == "SET_VAR" ? "VALORE" : "DANNO / VALORE"))))));
+            if (an == "TIME_SCALE") numRow(811, lb, ruleDraft.amt, 0.0f, 0.0f, 1.0f, 0.1f, false, place()); else if (an == "ADD_STAT") numRow(811, lb, ruleDraft.amt, 20.0f, -100.0f, 300.0f, 1.0f, true, place()); else numRow(811, lb, ruleDraft.amt, 10.0f, 0.0f, 200.0f, 1.0f, true, place()); }
+        if (pm & P_CNT) numRow(812, "QUANTITÀ", ruleDraft.cnt, 1.0f, 1.0f, 12.0f, 1.0f, true, place());
+        if (pm & P_DUR) numRow(813, "DURATA (SECONDI)", ruleDraft.dur, 3.0f, 0.2f, 12.0f, 0.2f, false, place());
+        if (pm & P_RAD) numRow(814, an == "PROJ" ? "GROSSEZZA" : "RAGGIO", ruleDraft.rad, 2.5f, 0.2f, 10.0f, 0.1f, false, place());
+        if (pm & P_SPD) numRow(815, an == "BLACK_HOLE" ? "FORZA DI ATTRAZIONE" : "VELOCITÀ", ruleDraft.spd, 12.0f, 1.0f, 40.0f, 1.0f, true, place());
+        if (pm & P_BNC) { float v = (float)ruleDraft.bnc; bool ch = false; v = StatRow(816, "RIMBALZI SUI MURI", v, 0, 8, 0, 8, 1, "%.0f", Pal::Cyan, place(), true, &ch); if (ch) ruleDraft.bnc = (int)v; }
+        y += ((k + 1) / 2) * 62.0f + 4; float fx = x; int nf = ((pm & P_HOME) ? 1 : 0) + ((pm & P_PIERCE) ? 1 : 0) + ((pm & P_TRACK) ? 1 : 0); float fw = nf ? (w - (nf - 1) * 8.0f) / nf : 0;
+        if (pm & P_HOME) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.homing ? "Insegue il nemico: SÌ" : "Insegue il nemico: NO", Pal::Green, ruleDraft.homing, 13)) ruleDraft.homing = !ruleDraft.homing; fx += fw + 8; }
+        if (pm & P_PIERCE) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.pierce ? "Trapassa: SÌ" : "Trapassa: NO", Pal::Green, ruleDraft.pierce, 13)) ruleDraft.pierce = !ruleDraft.pierce; fx += fw + 8; }
+        if (pm & P_TRACK) { if (ui.Chip({ fx, y, fw, 32 }, ruleDraft.track ? "Segue il nemico: SÌ" : "Ruota su se' stesso", Pal::Green, ruleDraft.track, 13)) ruleDraft.track = !ruleDraft.track; }
+        if (pm == 0 && !a->chips) ui.Text("Questa azione non ha parametri: scatta e basta.", x, y, 14, Pal::Muted);
+    }
+    // ---------- barra in basso ----------
+    if (ui.Button({ r.x + 24, footY, 170, 48 }, "Annulla", Pal::PanelHi, Pal::Text, 16)) { ruleEdit = false; return; }
+    if (rulePage < 2 && ui.Button({ r.x + r.width / 2 - 85, footY, 170, 48 }, "Avanti", Pal::PanelHi, Pal::Cyan, 16)) rulePage++;
+    if (ui.Button({ r.x + r.width - 24 - 240, footY, 240, 48 }, "SALVA ABILITÀ", Pal::Green, { 6, 30, 18, 255 }, 17)) {
+        if (ruleIdx >= 0 && ruleIdx < (int)editDraft.scriptRules.size()) editDraft.scriptRules[ruleIdx] = ruleDraft; else if (editDraft.scriptRules.size() < 12) editDraft.scriptRules.push_back(ruleDraft);
+        ruleEdit = false; SetToast("Abilità salvata nella palla (ricorda di premere SALVA)"); SND(SFX_WIN);
+    }
 }

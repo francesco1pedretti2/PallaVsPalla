@@ -221,10 +221,15 @@ ParsedBallScript ParseAIScript(const std::string& raw) {
         if (key=="CHAT") res.chatMsg=StripQuotes(val);
         else if (key=="NAME") { res.name=StripQuotes(val); if (res.name.size()>22) { size_t k=22; while (k>0 && ((unsigned char)res.name[k]&0xC0)==0x80) k--; res.name.resize(k); } }
         else if (key=="RARITY") res.rarity=ParseRarityName(val);
-        else if (key=="HP") res.hp=std::max(40,std::min(500,std::atoi(val.c_str())));
-        else if (key=="DMG") res.dmg=std::max(1,std::min(60,std::atoi(val.c_str())));
-        else if (key=="SPEED") res.speed=std::max(0.5f,std::min(2.4f,std::strtof(val.c_str(),nullptr)));
-        else if (key=="SIZE") res.size=std::max(0.75f,std::min(1.7f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="HP") res.hp=std::max(100,std::min(500,std::atoi(val.c_str())));
+        else if (key=="DMG") res.dmg=std::max(0,std::min(200,std::atoi(val.c_str())));
+        else if (key=="SPEED") res.speed=std::max(0.3f,std::min(3.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="REGEN") res.regen=std::max(0.0f,std::min(100.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="POWER") res.power=std::max(0.2f,std::min(4.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="SHIELD") res.shield=std::max(0,std::min(2000,std::atoi(val.c_str())));
+        else if (key=="REFLECT") res.reflect=std::max(0,std::min(200,std::atoi(val.c_str())));
+        else if (key=="LIFESTEAL") res.lifesteal=std::max(0.0f,std::min(100.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="SIZE") res.size=std::max(0.6f,std::min(2.0f,std::strtof(val.c_str(),nullptr)));
         else if (key=="STYLE") { std::string st=StripQuotes(val); for(char& ch:st) ch=(char)std::tolower((unsigned char)ch); res.style=KnownStyle(st)?st:"none"; }
         else if (key=="COLOR") {
             std::string v=val; for(char& ch:v) if(!std::isdigit((unsigned char)ch)) ch=' ';

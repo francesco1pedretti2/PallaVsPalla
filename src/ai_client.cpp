@@ -333,6 +333,17 @@ static std::vector<std::string> RankModels(const JV& root, int mode) {
     return out;
 }
 
+static std::string NetErrText(const std::string& err) {
+    std::string l = Lower(err), head;
+    if (!NativeOnline()) return "Il telefono è offline: controlla Wi-Fi o dati mobili e riprova.";
+    if (Has(l, "unknownhost") || Has(l, "unable to resolve") || Has(l, "nodename") || Has(l, "12007")) head = "Il telefono non riesce a raggiungere Gemini (DNS)";
+    else if (Has(l, "timeout") || Has(l, "timed out") || Has(l, "12002")) head = "Gemini non ha risposto in tempo";
+    else if (Has(l, "ssl") || Has(l, "certificate") || Has(l, "handshake") || Has(l, "trust")) head = "Errore di sicurezza della connessione (controlla data e ora del telefono)";
+    else if (Has(l, "reset") || Has(l, "broken pipe") || Has(l, "unexpected end") || Has(l, "eof") || Has(l, "closed")) head = "La connessione si è interrotta";
+    else head = "Errore di rete";
+    return head + " [" + err.substr(0, 110) + "]. Premi \"Test rete\" per i dettagli.";
+}
+
 static std::string AuthMessage(int status, const std::string& msg) {
     if (status == 400 && (Has(Lower(msg), "api key") || Has(Lower(msg), "api_key"))) return "La API Key non è valida. Controlla di averla copiata per intero da aistudio.google.com/apikey.";
     if (status == 401) return "La API Key è stata rifiutata (401). Creane una nuova su aistudio.google.com/apikey.";
@@ -343,7 +354,7 @@ static std::string AuthMessage(int status, const std::string& msg) {
 static bool DiscoverModels(const std::string& key, AiResult& R, std::vector<std::string>& out) {
     HttpResp h = HttpCall("GET", "/v1beta/models?pageSize=200", key, "");
     R.status = h.status;
-    if (h.status == 0) { R.error = "Nessuna connessione a Gemini (" + h.err + "). Controlla internet o il firewall."; return false; }
+    if (h.status == 0) { R.error = NetErrText(h.err); return false; }
     if (h.status == 200) {
         JV root; if (ParseJson(h.body, root)) out = RankModels(root, g_mode.load());
         return true;
@@ -362,10 +373,14 @@ FORMATO (obbligatorio): rispondi SOLO con queste righe, una per riga, senza mark
 CHAT: <1-2 frasi in italiano che spiegano cosa fa la palla>
 NAME: <nome breve, max 22 caratteri>
 RARITY: <RARO|SUPER RARO|EPICO|MITICO|LEGGENDARIO|ULTRA>
-HP: <60..400>
-DMG: <3..40>   (danno da contatto)
-SPEED: <0.6..2.0>
-SIZE: <0.8..1.6>
+HP: <100..500>
+DMG: <0..200>   (danno da contatto, 0 = nessuno)
+SPEED: <0.3..3.0>
+SIZE: <0.6..2.0>
+REGEN: <0..100>      (HP al secondo, facoltativa)
+SHIELD: <0..2000>    (scudo iniziale, facoltativa)
+REFLECT: <0..200>    (danno riflesso a chi ti colpisce, facoltativa)
+LIFESTEAL: <0..100>  (% del danno inflitto che ti cura, facoltativa)
 COLOR: <R,G,B>
 STYLE: <none|blade|axe|spear|mg|orbit|cactus|lightwing|shackles|zone>
 RULE: trig=<TRIG> act=<ACT> [parametri]   (da 1 a 10 righe RULE)
@@ -397,7 +412,7 @@ SET_VAR: var=0..5 amt=valore. ADD_STAT: str=hp|maxhp|dmg|speed|r|blades|shield|r
 
 VARIABILI: hp maxhp hppct dmg speed r x y vx vy blades shield ehp emaxhp ehppct ex ey evx evy er dist angle time bounces hits hurts ax ay aw ah allies enemies i v0..v5 pi rand sin cos abs sqrt min max clamp floor ceil round sign pow atan2 lerp rand(a,b). Operatori: + - * / % ^ < > <= >= == != && || !
 
-BILANCIAMENTO: HP 90-160 e DMG 4-12 per palle normali; proiettili 4-14 di danno; effetti enormi (buco nero, tempo fermo, raggio ultra) solo con int>=6 oppure WHEN con once=1. La rarita riflette la potenza: RARO debole ... ULTRA fortissima. Colori vivaci e diversi tra loro.
+BILANCIAMENTO: HP 90-160 e DMG 4-12 per palle normali (la vita sta sempre tra 100 e 500); proiettili 4-14 di danno; effetti enormi (buco nero, tempo fermo, raggio ultra) solo con int>=6 oppure WHEN con once=1. La rarita riflette la potenza: RARO debole ... ULTRA fortissima. Colori vivaci e diversi tra loro.
 
 ESEMPIO 1 (utente: "spara 3 proiettili a ventaglio ogni 2 secondi e diventa veloce con poca vita"):
 CHAT: Spara 3 proiettili a ventaglio ogni 2 secondi e, sotto il 30% di vita, scatta in una corsa furiosa.
@@ -511,8 +526,18 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
                 HttpResp h = HttpCall("POST", "/v1beta/models/" + model + ":streamGenerateContent?alt=sse", key, BuildBody(turns, curScript, think), true);
                 R.status = h.status; if (cancelled()) return R;
                 if (h.status == 0) {
-                    if (retry < 2) { SleepMs(700); continue; }   // ritenta: le cadute di rete momentanee sono comuni sul telefono
-                    R.error = "Nessuna connessione a Gemini (" + h.err + "). Controlla internet o il firewall."; return R;
+                    { std::string raw; { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; } std::string t2, e2;   // connessione caduta a fine risposta: il testo c'e' gia'
+                      if (SseExtract(raw, true, t2, e2) && t2.size() > 60 && Has(t2, "NAME")) { R.ok = true; R.text = t2; R.model = model; AiSetModel(model); g_thinkOk[ck] = think; return R; } }
+                    if (retry == 1) {   // su alcune reti il flusso SSE non passa: prova una richiesta normale
+                        HttpResp h2 = HttpCall("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think), false);
+                        if (cancelled()) return R;
+                        std::string t3, why3; if (h2.status == 200 && ExtractReply(h2.body, t3, why3)) { R.ok = true; R.text = t3; R.model = model; R.status = 200; AiSetModel(model); g_thinkOk[ck] = think; return R; }
+                        if (h2.status != 0 && h2.status != 200) { h = h2; R.status = h.status; }
+                    }
+                    if (h.status == 0) {
+                        if (retry < 2) { SleepMs(700); continue; }   // ritenta: le cadute di rete momentanee sono comuni sul telefono
+                        R.error = NetErrText(h.err); return R;
+                    }
                 }
                 if (h.status == 200) {
                     std::string raw; { std::lock_guard<std::mutex> lk(g_streamMx); raw = g_stream; }
@@ -634,4 +659,70 @@ std::string NativeClipboardGet() {
     env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
 #endif
     return out;
+}
+
+// ============================================================================
+//  Vibrazione (solo Android)
+// ============================================================================
+void NativeVibrate(int ms) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "vibrateMs", "(I)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { env->CallVoidMethod(app->activity->clazz, mid, (jint)ms); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)ms;
+#endif
+}
+
+// ============================================================================
+//  Rete e notifiche (Android): stato online, servizio in primo piano, diagnostica
+// ============================================================================
+bool NativeOnline() {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return true; bool res = true;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "isOnline", "()Z");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { res = env->CallBooleanMethod(app->activity->clazz, mid) != JNI_FALSE; if (env->ExceptionCheck()) { env->ExceptionClear(); res = true; } }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+    return res;
+#else
+    return true;
+#endif
+}
+void NativeAiJobStarted() {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "aiJobStarted", "()V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { env->CallVoidMethod(app->activity->clazz, mid); if (env->ExceptionCheck()) env->ExceptionClear(); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#endif
+}
+void NativeAiJobFinished(const std::string& title, const std::string& text) {
+#ifdef __ANDROID__
+    JNIEnv* env; bool att; struct android_app* app; if (!JvmEnv(env, att, app)) return;
+    jclass cls = env->GetObjectClass(app->activity->clazz); jmethodID mid = env->GetMethodID(cls, "aiJobFinished", "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (mid) { std::string t = Utf8Bmp(title), x = Utf8Bmp(text); jstring jt = env->NewStringUTF(t.c_str()), jx = env->NewStringUTF(x.c_str());
+        env->CallVoidMethod(app->activity->clazz, mid, jt, jx); if (env->ExceptionCheck()) env->ExceptionClear(); env->DeleteLocalRef(jt); env->DeleteLocalRef(jx); }
+    env->DeleteLocalRef(cls); if (att) app->activity->vm->DetachCurrentThread();
+#else
+    (void)title; (void)text;
+#endif
+}
+std::string NativeNetDiagnose() {
+#ifdef __ANDROID__
+    std::string r = std::string("Telefono online: ") + (NativeOnline() ? "sì" : "NO") + "\n" + JavaStaticString("netDiag");
+    return r;
+#else
+    auto t0 = std::chrono::steady_clock::now();
+    HttpResp h = HttpCall("GET", "/v1beta/models?pageSize=1", "diagnostica", "", false);
+    long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    char b[256];
+    if (h.status == 0) std::snprintf(b, sizeof(b), "HTTPS: ERRORE (%s)\n", h.err.c_str());
+    else std::snprintf(b, sizeof(b), "HTTPS: ok (risposta %d in %ld ms)\n", h.status, ms);
+    return b;
+#endif
 }

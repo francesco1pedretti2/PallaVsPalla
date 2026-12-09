@@ -82,6 +82,17 @@ static Color Mixc(Color a, Color b, float t) { t = std::max(0.0f, std::min(1.0f,
 static Color Alpha(Color c, float a) { return { c.r, c.g, c.b, (unsigned char)(std::max(0.0f, std::min(1.0f, a)) * 255.0f) }; }
 static float Rf(float a, float b) { return a + (b - a) * ((float)GetRandomValue(0, 10000) / 10000.0f); }
 
+// Temi dell'arena: colori del pavimento, dei muri, del neon e dello sfondo
+struct ArenaThemeDef { Color tint, wall, neon, bgTop, bgBot; Color bokeh[5]; };
+static const ArenaThemeDef kThemes[4] = {
+    { { 255, 255, 255, 255 }, { 24, 32, 52, 255 }, { 48, 200, 235, 255 }, { 9, 13, 28, 255 }, { 17, 24, 50, 255 }, { { 40, 90, 200, 40 }, { 120, 50, 200, 34 }, { 20, 170, 190, 30 }, { 60, 60, 190, 36 }, { 190, 60, 140, 22 } } },   // Neon
+    { { 255, 175, 140, 255 }, { 54, 30, 26, 255 }, { 255, 112, 40, 255 }, { 26, 10, 8, 255 }, { 52, 18, 12, 255 }, { { 220, 70, 20, 42 }, { 255, 140, 30, 34 }, { 190, 30, 30, 36 }, { 255, 90, 50, 30 }, { 150, 40, 20, 26 } } },          // Lava
+    { { 190, 226, 255, 255 }, { 30, 44, 66, 255 }, { 170, 236, 255, 255 }, { 8, 16, 30, 255 }, { 16, 34, 58, 255 }, { { 90, 170, 255, 40 }, { 150, 220, 255, 34 }, { 60, 140, 200, 36 }, { 120, 190, 240, 30 }, { 200, 240, 255, 22 } } },     // Ghiaccio
+    { { 170, 236, 160, 255 }, { 26, 46, 30, 255 }, { 120, 240, 110, 255 }, { 6, 18, 10, 255 }, { 12, 36, 22, 255 }, { { 40, 170, 70, 40 }, { 120, 210, 60, 34 }, { 20, 130, 90, 36 }, { 90, 190, 110, 30 }, { 170, 220, 80, 24 } } }           // Foresta
+};
+static int g_theme = 0;
+void SetArenaTheme(int t) { g_theme = t < 0 ? 0 : (t > 3 ? 3 : t); }
+
 static Model MakeLit(Mesh m) { Model md = LoadModelFromMesh(m); md.materials[0].shader = G.lit; return md; }
 
 static Texture2D MakeRadial(float density, Color inner, Color outer, int size) {
@@ -284,11 +295,11 @@ static void DrawBallBody(const Camera3D& cam, const BallDef* def, const BallDef*
 static void DrawStatic(const ArenaMatch& m, float t) {
     // base + pavimento
     LCube({ 0, -0.64f, 0 }, { 16.6f, 1.2f, 16.6f }, { 10, 14, 26, 255 }, 0, 0.2f, 0.05f);
-    Color tint = m.suddenDeath ? Color{ 255, 150, 150, 255 } : WHITE;
+    const ArenaThemeDef& th = kThemes[g_theme]; Color tint = m.suddenDeath ? Color{ 255, 150, 150, 255 } : th.tint;
     Mat(0.28f, 0.0f, { 0, 0, 0, 255 }); DrawModelEx(G.plane, { 0, 0, 0 }, UP, 0, { 14.0f, 1.0f, 14.0f }, tint);
 
     // muri con striscia neon che si accende all'impatto
-    Color wall = { 24, 32, 52, 255 }; Color neon = m.suddenDeath ? Color{ 255, 70, 90, 255 } : Color{ 48, 200, 235, 255 };
+    Color wall = th.wall; Color neon = m.suddenDeath ? Color{ 255, 70, 90, 255 } : th.neon;
     struct W { float x, z, sx, sz; int i; } ws[4] = { { -7.35f, 0, 0.7f, 15.4f, 0 }, { 7.35f, 0, 0.7f, 15.4f, 1 }, { 0, -7.35f, 14.0f, 0.7f, 2 }, { 0, 7.35f, 14.0f, 0.7f, 3 } };
     for (auto& w : ws) {
         float f = std::min(1.0f, m.wallFlash[w.i]); Color wc = Mixc(wall, { 120, 150, 210, 255 }, f * 0.8f);
@@ -482,9 +493,10 @@ void DrawSprite(RenderTexture2D rt, Rectangle dst, Color tint) {
 //  Sfondo UI
 // ============================================================================
 void DrawBackdrop(const UI& ui, float t) {
-    DrawRectangleGradientV(0, 0, (int)std::ceil(ui.W), (int)std::ceil(ui.H), { 9, 13, 28, 255 }, { 17, 24, 50, 255 });
+    const ArenaThemeDef& th = kThemes[g_theme];
+    DrawRectangleGradientV(0, 0, (int)std::ceil(ui.W), (int)std::ceil(ui.H), th.bgTop, th.bgBot);
     BeginBlendMode(BLEND_ADDITIVE);
-    const Color cols[5] = { { 40, 90, 200, 40 }, { 120, 50, 200, 34 }, { 20, 170, 190, 30 }, { 60, 60, 190, 36 }, { 190, 60, 140, 22 } };
+    const Color* cols = th.bokeh;
     for (int i = 0; i < 5; i++) {
         float px = ui.W * (0.5f + 0.42f * sinf(t * 0.07f * (i + 1) + i * 1.7f)), py = ui.H * (0.5f + 0.38f * cosf(t * 0.05f * (i + 2) + i * 2.3f));
         float s = 380.0f + 110.0f * i; Rectangle dst = { px - s * 0.5f, py - s * 0.5f, s, s };

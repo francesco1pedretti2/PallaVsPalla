@@ -16,22 +16,24 @@
 #include <vector>
 
 constexpr int VIRT_H = 600;
-enum class GameState { LOBBY, COLLECTION, AI_CHAT, RPS, DRAFT, ALL_PICK, AIM, ARENA, ROUND_END, UPGRADE, RESULT, EDIT };
-enum class GameMode { MODE_1V1=0, MODE_2V2, MODE_FUSION, MODE_RANKED, MODE_TOURNAMENT, MODE_RPS };
+enum class GameState { LOBBY, COLLECTION, AI_CHAT, RPS, DRAFT, ALL_PICK, AIM, ARENA, ROUND_END, UPGRADE, RESULT, EDIT, TIER, SETTINGS };
+enum class GameMode { MODE_1V1=0, MODE_2V2, MODE_FUSION, MODE_RANKED, MODE_TOURNAMENT, MODE_RPS, MODE_SURVIVAL, MODE_BOSS };
 
 struct BallDef {
     std::string id, name; Rarity rarity=Rarity::Raro; Color color=WHITE; int hp=100, dmg=8;
     float speedMult=1.0f, baseRadius=1.15f; std::string visualStyle="none";
     bool isCustom=false; std::string customPrompt; std::vector<ScriptRule> scriptRules; std::string desc;
+    float power=1.0f;     // moltiplicatore del danno inflitto da questa palla (bilanciamento)
     bool isDummy=false;   // bersaglio del campo di prova (non fa danno, ha un bersaglio a terra)
     bool frozen=false;    // resta fermo (sacco fermo)
+    float regen=0; int shield=0; int reflect=0; float lifesteal=0;   // rigenerazione HP/s, scudo iniziale, danno riflesso, furto di vita %
     bool deleted=false;   // palla AI eliminata: nascosta ovunque, non viene piu' salvata
     std::string abilityId; // se non vuoto: abilita' integrata di questa palla (le copie delle palle del gioco la mantengono)
     const std::string& ability() const { return abilityId.empty() ? id : abilityId; }
 };
 struct Fighter {
     const BallDef* def=nullptr; const BallDef* fusedDef=nullptr; const BallDef* stolenDef=nullptr;
-    int team=0; bool isMinion=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
+    int team=0; bool isMinion=false; Vector2 drift{0,0}; float boostMul=1.0f; bool boostOn=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
     int hp=100, maxHp=100, bonusDmg=0, shield=0; float speedMult=1.0f;
     float stun=0, slow=0, poison=0, poisonDps=4.0f, regen=0, timerA=0, timerB=0, timerAux=0, angle=0, look=0;
     int blades=0, fibA=1, fibB=1, chargeStack=1, verityLvl=1, reforgeLvl=0, customReflect=0;
@@ -59,6 +61,7 @@ class ArenaMatch {
 public:
     Rectangle bounds{-7.0f, -7.0f, 14.0f, 14.0f};
     bool demo=false, ranked=false, suddenDeath=false, ended=false, training=false;
+    float timeMul=1.0f, dmgMul=1.0f;   // mutatori: tempo piu' lento, danni moltiplicati
     float time=0, hitstop=0, shake=0, wallFlash[4]={0,0,0,0}; int winnerTeam=-1;
     std::vector<Fighter> fighters; std::deque<Projectile> projectiles; std::deque<Hazard> hazards;
     std::deque<LaserBeam> lasers; std::deque<ContinuousBeam> contBeams;
@@ -70,6 +73,7 @@ public:
     void Init(const std::vector<std::pair<const BallDef*, const BallDef*>>& allies, const std::vector<std::pair<const BallDef*, const BallDef*>>& enemies, bool isDemo, bool isRanked, float allyAimAng, int allyUpgHp, int allyUpgDmg, float allyUpgSpd, float allyRegen);
     void Update(float dt, const GameAudio* audio, bool soundOn);
     std::vector<Vector2> ComputeBounceRay(Vector2 start, float angle, int bounces) const;
+    void UpdateFx(float dt);   // fa avanzare solo particelle, onde e testi (rallenty dopo la fine del round)
 private:
     Fighter MakeFighter(const BallDef* def, const BallDef* fused, int team, float x, float y, float ang, bool minion);
     int NearestEnemy(int idx) const;
@@ -91,7 +95,7 @@ private:
 std::deque<BallDef>& GetBallCatalog();
 const BallDef* FindBallById(const std::string& id);
 
-struct SaveData { int wins=0, streak=0, rp=0, level=1, xp=0; std::vector<std::string> customIds; };
+struct SaveData { int wins=0, streak=0, rp=0, level=1, xp=0, bestWave=0; std::vector<std::string> customIds; };
 
 class PallaGame {
 public:
@@ -122,15 +126,37 @@ private:
     float aiBusyTime=0; int nativeTarget=0; // 1 = chat, 2 = chiave
     // streaming: la palla si costruisce a vista mentre Gemini scrive
     BallDef liveDraft; bool liveActive=false; std::string liveChat, liveSeen; float liveTimer=0;
-    unsigned aiJobId=0, aiResultSid=0; std::atomic<unsigned> aiRunSid{0}; bool aiRetried=false, aiWarmed=false; int aiMode=1; std::string savedModel;
+    unsigned aiJobId=0, aiResultSid=0; std::atomic<unsigned> aiRunSid{0}; std::atomic<int> aiRunKind{0}; bool aiRetried=false, aiWarmed=false; int aiMode=1; std::string savedModel;
+    bool ruleEdit=false; int ruleIdx=-1, rulePage=0, ruleCat=0; ScriptRule ruleDraft; void OpenRuleEditor(int idx); void RuleEditorModal();
+    bool aiUnseen=false, diagOpen=false; BallDef* aiEditTarget=nullptr; void DiagModal();
     void ApplyLiveText(const std::string& text); void Warmup(); bool AiBusyHere() const { return aiBusy.load() && aiRunSid.load()==aiJobId; }
+
+    // --- Mutatori e modalita' speciali (sopravvivenza, boss, 2 giocatori) ---
+    int mutator=0, roundMut=0, aimPlayer=1, survWave=1, survCarry=0; bool twoPlayer=false, pickingP2=false; float aimAngle2=3.14159f; const BallDef* p2Ball=nullptr; BallDef bossDef;
+    void ApplyMutator(ArenaMatch& m, int mut); void SetupMatchExtras(ArenaMatch& m, bool launching); void StartSurvivalWave(); void MakeWaveEnemies(); void SurvHud(); void StartTwoPlayer();
+
+    // --- Impostazioni, rallenty sull'ultimo colpo ---
+    struct Options { float volume=1.0f; int fps=60; bool vibration=true, killcam=false; int theme=0; } opt;
+    std::string settingsFile; float killCam=0; bool killCamPlayed=false; Vector2 killPos{0,0};
+    void LoadSettings(); void WriteSettings() const; void ApplySettings(); void ScreenSettings();
+
+    // --- Classifica di potenza / valutazione ---
+    struct RateEntry { std::string id; float winrate=0; };
+    std::atomic<int> rateDone{0}, rateTotal{0}, rateKind{0}; std::atomic<bool> rateRunning{false}, rateCancel{false}, rateFinished{false}, rateOk{false};
+    std::mutex rateMx; std::thread rateThread; std::vector<RateEntry> rateResults; bool rateHave=false; float tierScroll=0;
+    bool editRated=false; float editWinrate=0; std::string editRatedSnap;
+    void StartTierJob(); void StartEditRate(); void StopRate(); void ScreenTier(); void ApplySuggestedRarities();
 
     // --- Campo di prova (sacco da 1000 HP fermo, 3 round, uscita libera) ---
     bool training=false, collPick=false; int trainRound=1; BallDef trainBall, trainDummy; GameState trainReturn=GameState::LOBBY;
-    struct TrainStat { float time=0; int dmg=0; bool killed=false; } trainStats[3];
+    struct TrainStat { float time=0; int dmg=0; int oppMax=1000; bool killed=false; } trainStats[3];
+    struct TrainCfg { int kind=1; int hp=1000; int shield=0; int ballIdx=0; } trainCfg;   // kind: 0 sacco fermo, 1 sacco mobile, 2 palla del gioco
+    bool trainSettings=false; int trainOppMax=1000; std::vector<float> trainCurve[3];
+    void TrainSettingsModal(); void BuildTrainOpponent(); float StatRow(int id, const char* label, float v, float hmin, float hmax, float smin, float smax, float step, const char* fmt, Color c, Rectangle r, bool isInt, bool* changed);
     void StartTraining(const BallDef& b, GameState returnTo); void StartTrainRound(); void OnTrainRoundEnded(); void ExitTraining(); void TrainHud();
 
     // --- Editor palle ---
+    int editTab=0, editHoldId=-1, editHoldFired=0; float editHoldT=0, frameDt=0.016f;
     BallDef* editTarget=nullptr; BallDef editDraft; bool editBuiltin=false, aiEditMode=false; int editFocus=0; float editScroll=0;
     std::unordered_map<std::string, BallDef> originals; std::set<std::string> editedIds; std::string editsFile;
     std::vector<const BallDef*> spriteRefresh;

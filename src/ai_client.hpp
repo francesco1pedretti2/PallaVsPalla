@@ -40,6 +40,12 @@ void AiSetModel(const std::string& m); std::string AiGetModel(); void AiForgetMo
 // Appunti (su Android tramite JNI; su PC usa raylib direttamente)
 void NativeClipboardSet(const std::string& text); std::string NativeClipboardGet();
 
+bool NativeOnline();                                              // il telefono ha una rete con internet? (su PC sempre true)
+void NativeAiJobStarted();                                        // Android: servizio in primo piano mentre Gemini lavora
+void NativeAiJobFinished(const std::string& title, const std::string& text);   // ferma il servizio; con titolo mostra la notifica se l'app e' in secondo piano
+std::string NativeNetDiagnose();                                  // test DNS + HTTPS con i tempi (bloccante: chiamare da un thread)
+void NativeVibrate(int ms);   // vibrazione (Android)
+
 // Tastiera nativa Android (su Windows non fanno nulla).
 void OpenNativeInputDialog(const std::string& title, const std::string& initialText);
 bool PollNativeInputDialog(std::string& outText);
