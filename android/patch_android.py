@@ -22,7 +22,6 @@ if "main.cpp" not in txt:
         txt = txt.replace("main.c", allsrc)
     elif "*.c" in txt and "*.cpp" not in txt:
         txt = txt.replace("*.c", "*.c *.cpp")
-# Allineamento 16KB page size per Android 15-17
 txt = "set(CMAKE_CXX_STANDARD 17)\nadd_link_options(-Wl,-z,max-page-size=16384)\n" + txt + "\nset_source_files_properties(" + " ".join(cpps) + " PROPERTIES COMPILE_OPTIONS -std=c++17)\n"
 open(p, "w").write(txt)
 
@@ -44,8 +43,12 @@ if not loaders:
 loader = loaders[0]
 src = open(loader).read()
 pkg_m = re.search(r"\bpackage\s+([\w.]+)\s*;", src)
-pkg = pkg_m.group(1) if pkg_m else ""
-service_name = (pkg + "." if pkg else ".") + "AiKeepAliveService"
+if pkg_m:
+    pkg = pkg_m.group(1)
+else:
+    rel = os.path.relpath(os.path.dirname(loader), os.path.join(root, "app/src/main/java"))
+    pkg = rel.replace(os.sep, ".") if rel != "." else ""
+service_name = (pkg + "." if pkg else ".") + "NativeLoader$AiKeepAliveService"
 
 p = os.path.join(root, "app/src/main/AndroidManifest.xml")
 m = open(p).read()
@@ -59,7 +62,6 @@ if "AiKeepAliveService" not in m:
 open(p, "w").write(m)
 
 methods = open("android/native_methods.java.txt").read()
-service_tpl = open("android/AiKeepAliveService.java.txt").read()
 hook = "super.onCreate(savedInstanceState);"
 cutout = ("\n        if (android.os.Build.VERSION.SDK_INT >= 28) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); "
           "lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); }\n        applyImmersiveMode();")
@@ -79,8 +81,6 @@ if "callHttp" not in txt:
     idx = txt.rfind("}")
     txt = txt[:idx] + methods + extra + "\n}\n"
 open(loader, "w").write(txt)
-svc_txt = re.sub(r"^package\s+[^;]+;\s*\n?", (f"package {pkg};\n" if pkg else ""), service_tpl, count=1, flags=re.M)
-open(os.path.join(os.path.dirname(loader), "AiKeepAliveService.java"), "w").write(svc_txt)
 
 dst = os.path.join(root, "app/src/main/java/com/pallavspalla/game")
 os.makedirs(dst, exist_ok=True)

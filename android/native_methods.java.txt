@@ -301,3 +301,22 @@
             }
         });
     }
+    public static class AiKeepAliveService extends android.app.Service {
+        @Override public android.os.IBinder onBind(android.content.Intent intent) { return null; }
+        @Override public int onStartCommand(android.content.Intent intent, int flags, int startId) {
+            try {
+                android.app.Notification.Builder b;
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+                    if (nm != null) nm.createNotificationChannel(new android.app.NotificationChannel("palla_ai_work", "Gemini al lavoro", android.app.NotificationManager.IMPORTANCE_LOW));
+                    b = new android.app.Notification.Builder(this, "palla_ai_work");
+                } else {
+                    b = new android.app.Notification.Builder(this);
+                }
+                b.setContentTitle("Palla VS Palla").setContentText("Gemini sta creando la tua palla...").setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true);
+                if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(4711, b.build(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                else startForeground(4711, b.build());
+            } catch (Exception e) { }
+            return START_NOT_STICKY;
+        }
+    }
