@@ -709,6 +709,104 @@ static const char* kModeDesc[9] = { "Duello 3D classico. Vince chi vince 2 round
 static const char* kModeTag[9] = { "1v1", "2v2", "FUSE", "RANK", "UPG", "RPS", "WAVE", "BOSS", "BRAWL" };
 static Color ModeAccent(int i) { const Color a[9] = { Pal::Cyan, Pal::Blue, Pal::Purple, Pal::Gold, Pal::Orange, Pal::Pink, Pal::Green, Pal::Red, { 56, 232, 180, 255 } }; return a[i % 9]; }
 
+void PallaGame::TopBar(const char*, bool) {
+    DrawRectangle(0, 0, (int)std::ceil(W), 60, { 8, 12, 24, 232 }); DrawRectangle(0, 59, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
+    ui.Orb(34, 30, 15, Pal::Cyan);
+    ui.Text("PALLA VS PALLA", 58, 12, 27, Pal::Text, true);
+    float tw = ui.Measure("PALLA VS PALLA", 27, true).x; ui.Pill({ 58 + tw + 10, 19, 42, 23 }, "3D", Pal::Cyan, { 8, 22, 34, 255 }, 13);
+    if (ui.Button({ W - 124.0f, 10, 110, 40 }, soundOn ? "Audio ON" : "Audio OFF", Pal::PanelHi, Pal::Text, 15)) { soundOn = !soundOn; WriteSettings(); SND(SFX_CLICK); }
+    float lx = W - 124.0f - 14.0f - 170.0f;
+    if (ui.Button({ lx - 124.0f, 10, 110, 40 }, "Opzioni", Pal::PanelHi, Pal::Gold, 15)) Go(GameState::SETTINGS);
+    ui.Panel({ lx, 12, 170, 36 }, 12, { 16, 22, 40, 235 }, Pal::Border, 1.2f, false);
+    char lv[24]; std::snprintf(lv, sizeof(lv), "LV %d", save.level); ui.Text(lv, lx + 12, 18, 16, Pal::Gold, true);
+    ui.Bar({ lx + 62, 25, 96, 10 }, (float)save.xp / (float)std::max(1, save.level * 100), Pal::Gold, { 40, 48, 72, 255 });
+}
+
+void PallaGame::Rail() {
+    Rectangle r = { 14, 74, 204, H - 88 }; ui.Panel(r, 18, { 12, 18, 34, 232 }, Pal::Border, 1.2f);
+    bool inLobby = state == GameState::LOBBY, inPick = state == GameState::COLLECTION && collPick, inList = state == GameState::COLLECTION && !collPick;
+    if (ui.Button({ 24, 86, 184, 50 }, "BATTAGLIA", inLobby ? Pal::Blue : Pal::PanelHi, Pal::Text, 17)) { if (!inLobby) { collPick = false; Go(GameState::LOBBY); } }
+    char nb[40]; int live = 0; for (const auto& b : GetBallCatalog()) if (!b.deleted) live++; std::snprintf(nb, sizeof(nb), "PALLE (%d)", live);
+    if (ui.Button({ 24, 144, 184, 50 }, nb, inList ? Pal::Blue : Pal::PanelHi, Pal::Text, 17)) { if (!inList) { collPick = false; Go(GameState::COLLECTION); collScroll = 0; } }
+    if (ui.Button({ 24, 202, 184, 50 }, "CAMPO DI PROVA", inPick ? Pal::Blue : Pal::PanelHi, inPick ? Pal::Text : Pal::Green, 15.5f)) { if (!inPick) { collPick = true; Go(GameState::COLLECTION); collScroll = 0; } }
+    if (ui.Button({ 24, 260, 184, 50 }, "CLASSIFICA", state == GameState::TIER ? Pal::Blue : Pal::PanelHi, state == GameState::TIER ? Pal::Text : Pal::Gold, 17)) { if (state != GameState::TIER) { collPick = false; Go(GameState::TIER); } }
+    Rectangle p = { 24, r.y + r.height - 150, 184, 138 }; ui.Panel(p, 14, { 20, 28, 50, 255 }, { 60, 78, 120, 120 }, 1.0f, false);
+    ui.Text("PROFILO", p.x + 14, p.y + 10, 13, Pal::Muted, true);
+    char b[48];
+    std::snprintf(b, sizeof(b), "Vittorie  %d", save.wins); ui.Text(b, p.x + 14, p.y + 34, 16, Pal::Text);
+    std::snprintf(b, sizeof(b), "Serie  %d", save.streak); ui.Text(b, p.x + 14, p.y + 62, 16, Pal::Text);
+    std::snprintf(b, sizeof(b), "Punti RP  %d", save.rp); ui.Text(b, p.x + 14, p.y + 90, 16, Pal::Gold, true);
+}
+
+void PallaGame::Toast() {
+    if (toastTimer <= 0.0f || toastMsg.empty()) return;
+    float a = Clamp01(toastTimer * 2.0f); Vector2 m = ui.Measure(toastMsg.c_str(), 16, true); float w = std::min(W - 40.0f, m.x + 44.0f);
+    Rectangle r = { W * 0.5f - w * 0.5f, H - 78.0f - (1.0f - a) * 10.0f, w, 44 };
+    ui.Panel(r, 22, A({ 18, 26, 48, 255 }, a), A(Pal::Cyan, a * 0.8f), 1.5f, false);
+    ui.TextC(ui.Fit(toastMsg, w - 30, 16, true).c_str(), r.x + w * 0.5f, r.y + 22, 16, A(Pal::Text, a), true);
+}
+
+void PallaGame::Hearts(float x, float y, int n, bool right) {
+    for (int i = 0; i < 3; i++) { float cx = right ? x - 10 - i * 28.0f : x + 10 + i * 28.0f; ui.Heart(cx, y, 9.5f, i < n ? Pal::Red : Color{ 52, 60, 88, 255 }); }
+}
+
+void PallaGame::Hud() {
+    Rectangle l = { 14, 12, 238, 56 }; ui.Panel(l, 16, { 10, 16, 32, 218 }, A(Pal::Green, 0.55f), 1.5f);
+    ui.Text("TU", l.x + 16, l.y + 8, 13, Pal::Green, true);
+    if (selectedPrimary) ui.TextR(ui.Fit(selectedPrimary->name, 150, 14).c_str(), l.x + l.width - 14, l.y + 8, 14, Pal::Muted);
+    Hearts(l.x + 18, l.y + 38, allyHearts, false);
+    Rectangle rr = { W - 252.0f, 12, 238, 56 }; ui.Panel(rr, 16, { 10, 16, 32, 218 }, A(Pal::Red, 0.55f), 1.5f);
+    ui.TextR("NEMICO", rr.x + rr.width - 16, rr.y + 8, 13, Pal::Red, true);
+    if (!roundEnemies.empty() && roundEnemies[0].first) ui.Text(ui.Fit(roundEnemies[0].first->name, 150, 14).c_str(), rr.x + 14, rr.y + 8, 14, Pal::Muted);
+    Hearts(rr.x + rr.width - 18, rr.y + 38, enemyHearts, true);
+    char rb[24]; std::snprintf(rb, sizeof(rb), "ROUND %d", roundNum);
+    ui.Panel({ W * 0.5f - 85, 12, 170, 40 }, 20, { 10, 16, 32, 218 }, Pal::Border, 1.2f);
+    ui.TextC(rb, W * 0.5f, 32, 18, Pal::Text, true);
+}
+
+void PallaGame::StatBars(const BallDef* d, Rectangle r) {
+    struct Row { const char* n; float v, mx; Color c; char t[16]; } rows[3] = {
+        { "HP", (float)d->hp, 100.0f, Pal::Red, "" }, { "DANNO", (float)d->dmg, 40.0f, Pal::Orange, "" }, { "VELOCITÀ", d->speedMult, 2.0f, Pal::Cyan, "" } };
+    std::snprintf(rows[0].t, 16, "%d", d->hp); std::snprintf(rows[1].t, 16, "%d", d->dmg); std::snprintf(rows[2].t, 16, "%.2f", d->speedMult);
+    for (int i = 0; i < 3; i++) {
+        float y = r.y + i * (r.height / 3.0f);
+        ui.Text(rows[i].n, r.x, y, 12.5f, Pal::Muted, true); ui.TextR(rows[i].t, r.x + r.width, y - 1, 14, Pal::Text, true);
+        ui.Bar({ r.x, y + 18, r.width, 8 }, rows[i].v / rows[i].mx, rows[i].c, { 36, 44, 70, 255 });
+    }
+}
+
+int PallaGame::BallCard(const BallDef* def, Rectangle r, bool hl, bool showDesc, int buttons) {
+    Color rc = RarityColor(def->rarity); bool held = ui.Held(r) && buttons == 0;
+    Rectangle q = r; if (held) { q.y += 2; }
+    ui.Panel(q, 16, held ? Color{ 28, 38, 66, 255 } : Color{ 20, 28, 50, 250 }, hl ? rc : A(rc, 0.55f), hl ? 3.0f : 1.6f);
+    DrawRectangleRounded({ q.x + 3, q.y + 3, q.width - 6, std::min(96.0f, q.height * 0.42f) }, 0.25f, 10, A(rc, 0.16f));
+    float s = std::min(q.width - 24.0f, std::min(120.0f, q.height * 0.46f)); Rectangle sp = { q.x + q.width * 0.5f - s * 0.5f, q.y + 6, s, s };
+    const RenderTexture2D* rt = GetSprite(def);
+    if (rt) DrawSprite(*rt, sp); else ui.Orb(sp.x + s * 0.5f, sp.y + s * 0.5f, s * 0.3f, def->color);
+    const char* rn = RarityName(def->rarity); float pw = ui.Measure(rn, 11.5f, true).x + 18;
+    ui.Pill({ q.x + 10, q.y + 10, pw, 20 }, rn, rc, (def->rarity == Rarity::Ultra || def->rarity == Rarity::Leggendario || def->rarity == Rarity::Raro) ? Color{ 12, 16, 28, 255 } : WHITE, 11.5f);
+    if (def->isCustom) ui.Pill({ q.x + q.width - 40, q.y + 10, 30, 20 }, "AI", Pal::Cyan, { 8, 22, 34, 255 }, 11.5f);
+    float ny = q.y + 6 + s + 6;
+    ui.TextC(ui.Fit(def->name, q.width - 20, 18, true).c_str(), q.x + q.width * 0.5f, ny + 9, 18, Pal::Text, true);
+    char st[48]; std::snprintf(st, sizeof(st), "HP %d    DMG %d", def->hp, def->dmg);
+    ui.TextC(st, q.x + q.width * 0.5f, ny + 32, 14, { 150, 190, 240, 255 }, true);
+    auto bIt = ballStats.find(def->id);
+    if (bIt != ballStats.end() && (bIt->second.wins + bIt->second.losses) > 0) {
+        char bs[24]; std::snprintf(bs, sizeof(bs), "%dV-%dS", bIt->second.wins, bIt->second.losses);
+        ui.Pill({ q.x + q.width - 60, q.y + 34, 50, 17 }, bs, { 26, 40, 68, 220 }, Pal::Gold, 10.5f);
+    }
+    float bottom = q.y + q.height - (buttons ? 46.0f : 10.0f);
+    if (showDesc && bottom - (ny + 48) > 16) ui.Wrap(def->desc, q.x + 14, ny + 50, q.width - 28, 12.5f, Pal::Muted, true, false, std::max(1, (int)((bottom - ny - 50) / 16.0f)));
+    int res = 0;
+    if (buttons == 1) {
+        float bw = (q.width - 24 - 8) / 2.0f;
+        if (ui.Button({ q.x + 12, q.y + q.height - 40, bw, 30 }, "PROVA", { 26, 110, 78, 255 }, WHITE, 13.5f)) res = 2;
+        if (ui.Button({ q.x + 12 + bw + 8, q.y + q.height - 40, bw, 30 }, "MODIFICA", Pal::PanelHi, Pal::Cyan, 13.5f)) res = 1;
+    } else if (buttons == 2) {
+        if (ui.Button({ q.x + 12, q.y + q.height - 40, q.width - 24, 30 }, "PROVA CON QUESTA", { 26, 110, 78, 255 }, WHITE, 13.5f)) res = 2;
+    }
+    return res;
+}
 void PallaGame::ScreenLobby() {
     DrawRectangleGradientH(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 5, 8, 18, 238 }, { 5, 8, 18, 120 });
     TopBar("", true); Rail();
