@@ -259,7 +259,6 @@ void PallaGame::ApplyMutator(ArenaMatch& m, int mut) {
 void PallaGame::SetupMatchExtras(ArenaMatch& m, bool launching) {
     ApplyMutator(m, roundMut);
     if (mode == GameMode::MODE_BRAWL && !m.fighters.empty()) {
-        m.brawl = true;
         m.fighters[0].brawler = true;
         if (btActive && m.fighters.size() > 1) m.fighters[1].brawler = true;
     }
