@@ -233,10 +233,20 @@ static void DrawBallBody(const Camera3D& cam, const BallDef* def, const BallDef*
     if (hasSkill("range") && teamCol) { float rr = r + 0.4f + fmodf(time * 2.8f, 3.2f); Ring({ p.x, 0.08f, p.y }, rr - 0.08f, rr, { 45, 212, 191, 190 }); }
     rlEnableDepthMask();
 
-    // --- corpo ---
-    Color rimc = Mixc(col, WHITE, 0.55f);
-    LSphere({ p.x, cy, p.y }, { r * sqX, r * sqY, r * sqX }, col, 0.95f, 0.55f, rimc);
+    // --- corpo + motivo 3D + colore accento ---
+    Color ac = def->accentColor;
+    Color rimc = (def->pattern == 2) ? ac : Mixc(col, WHITE, 0.55f);
+    float spVal = (def->pattern == 4) ? 1.55f : 0.95f;
+    float rmVal = (def->pattern == 4 || def->pattern == 2) ? 0.95f : 0.55f;
+    LSphere({ p.x, cy, p.y }, { r * sqX, r * sqY, r * sqX }, col, spVal, rmVal, rimc);
     if (fused) LSphere({ p.x + r * 0.30f, cy, p.y }, { r * 0.80f, r * 0.80f * sqY, r * 0.80f }, fused->color, 0.9f, 0.5f, Mixc(fused->color, WHITE, 0.5f));
+    if (def->pattern == 1) {
+        LCylY({ p.x, cy - r * 0.14f, p.y }, r * 1.04f * sqX, r * 0.28f, ac, 0.9f, 0.5f);
+    } else if (def->pattern == 2) {
+        LSphere({ p.x, cy + r * 0.28f, p.y }, { r * 0.52f, r * 0.52f, r * 0.52f }, Mixc(ac, WHITE, 0.35f), 1.2f, 1.0f, WHITE);
+    } else if (def->pattern == 3) {
+        for (int i = 0; i < 6; i++) { float a = angle * 0.3f + i * (PI / 3.0f); LConeY({ p.x + cosf(a) * r * 0.72f, cy, p.y + sinf(a) * r * 0.72f }, r * 0.22f, r * 0.58f, ac, 1.0f, 0.7f); }
+    }
 
     // --- armi ---
     if (hasSkill("lightwing")) {
@@ -281,6 +291,27 @@ static void DrawBallBody(const Camera3D& cam, const BallDef* def, const BallDef*
     }
     if (hasSkill("shackles") && teamCol) {
         for (int i = 0; i < 4; i++) { float a = -angle * 1.4f + i * 1.57f; LCube({ p.x + cosf(a) * (r + 0.35f), cy, p.y + sinf(a) * (r + 0.35f) }, { 0.26f, 0.26f, 0.26f }, { 255, 55, 115, 255 }, -a * RAD2DEG, 0.9f, 0.6f); }
+    }
+    if (hasSkill("crown")) {
+        LCylY({ p.x, cy + r * 0.78f, p.y }, r * 0.54f, r * 0.20f, { 245, 180, 25, 255 }, 1.1f, 0.6f);
+        for (int i = 0; i < 5; i++) { float a = i * (2 * PI / 5.0f) + angle * 0.3f; LConeY({ p.x + cosf(a) * r * 0.42f, cy + r * 0.96f, p.y + sinf(a) * r * 0.42f }, r * 0.14f, r * 0.36f, { 254, 240, 138, 255 }, 1.2f, 0.6f); }
+    }
+    if (hasSkill("halo")) {
+        float bob = 0.08f * sinf(time * 5.0f);
+        Ring({ p.x, cy + r * 1.28f + bob, p.y }, r * 0.46f, r * 0.68f, { 253, 224, 71, 245 });
+    }
+    if (hasSkill("horns")) {
+        for (int s = -1; s <= 1; s += 2) ArmX(G.coneX, { p.x + s * r * 0.45f, cy + r * 0.65f, p.y }, look + s * 0.7f, r * 0.75f, r * 0.24f, r * 0.24f, { 220, 38, 38, 255 }, 0.9f, 0.5f);
+    }
+    if (hasSkill("shield_ring")) {
+        for (int i = 0; i < 3; i++) { float a = angle * 1.2f + i * (2 * PI / 3.0f); LCube({ p.x + cosf(a) * (r + 0.45f), cy, p.y + sinf(a) * (r + 0.45f) }, { 0.16f, 0.68f, 0.55f }, ac, -a * RAD2DEG, 1.0f, 0.7f); }
+    }
+    if (hasSkill("saw")) {
+        for (int i = 0; i < 6; i++) { float a = angle * 2.2f + i * (PI / 3.0f); ArmX(G.coneX, { p.x + cosf(a) * r * 0.85f, cy, p.y + sinf(a) * r * 0.85f }, a, 0.65f, 0.08f, 0.34f, { 226, 232, 240, 255 }, 1.1f, 0.5f); }
+    }
+    if (hasSkill("staff")) {
+        ArmX(G.cylX, { p.x + cosf(look) * r * 0.7f, cy, p.y + sinf(look) * r * 0.7f }, look, r + 0.7f, 0.10f, 0.10f, { 168, 85, 247, 255 }, 0.8f, 0.4f);
+        LSphere({ p.x + cosf(look) * (r + 1.15f), cy, p.y + sinf(look) * (r + 1.15f) }, { 0.28f, 0.28f, 0.28f }, ac, 1.2f, 1.0f, WHITE);
     }
     // --- scudo: bolla traslucida ---
     if (shield > 0 && teamCol) {
@@ -400,7 +431,14 @@ static void DrawFx(const ArenaMatch& m, const Camera3D& cam, float t, const AimI
         if (f.hp <= 0 || f.isMinion) continue;
         for (size_t i = 0; i < f.trail.size(); i++) {
             float k = (float)(i + 1) / (float)f.trail.size();
-            GlowBB(cam, { f.trail[i].x, f.r * 0.9f, f.trail[i].y }, f.r * (0.9f + 1.0f * k), Alpha(f.def->color, 0.10f + 0.20f * k));
+            Color tc2 = f.def->color;
+            int ts = f.def->trailStyle;
+            if (ts == 1) tc2 = Mixc({ 255, 60, 20, 255 }, { 255, 210, 40, 255 }, k);
+            else if (ts == 2) tc2 = { 125, 225, 255, 255 };
+            else if (ts == 3) tc2 = ColorFromHSV(fmodf(t * 140.0f + i * 38.0f, 360.0f), 0.85f, 1.0f);
+            else if (ts == 4) tc2 = (i & 1) ? Color{ 56, 225, 255, 255 } : WHITE;
+            else if (ts == 5) tc2 = { 145, 50, 235, 255 };
+            GlowBB(cam, { f.trail[i].x, f.r * 0.9f, f.trail[i].y }, f.r * (0.95f + 1.1f * k), Alpha(tc2, 0.14f + 0.26f * k));
         }
     }
     for (const auto& bh : m.blackHoles) {

@@ -5,13 +5,16 @@
 #include <vector>
 
 enum class Rarity { Raro=0, SuperRaro, Epico, Mitico, Leggendario, Ultra };
-enum class VmTrig { ON_START=0, EVERY, ON_FRAME, ON_WALL, ON_HIT, ON_HURT, ON_KILL, WHEN, TRIG_COUNT };
+enum class VmTrig { ON_START=0, EVERY, ON_FRAME, ON_WALL, ON_HIT, ON_HURT, ON_KILL, WHEN, ON_PROJ_HIT, ON_SHIELD_BREAK, TRIG_COUNT };
 enum class VmAct {
     SET_VAR=0, ADD_STAT, DAMAGE, HEAL, STEAL_HP, STEAL_ABILITY,
     PROJ, LASER, ULTRA_BEAM, BLACK_HOLE, WALL_BARRIER, GRAVITY_FLIP,
     TIME_SCALE, TELEPORT, DASH, INVERT_VEL, STUN, SLOW, POISON,
     FREEZE_PROJ, EXPLODE, SHOCKWAVE, SPAWN_MINION, SPAWN_TURRET,
-    HAZARD, PULL, PUSH, SET_POS, SET_VEL, DRAW_FX, ACT_COUNT
+    HAZARD, PULL, PUSH, SET_POS, SET_VEL, DRAW_FX,
+    METEOR, CHAIN_LIGHTNING, SHIELD_BURST, VAMPIRIC_AURA, ORBIT_SAW, MAGNET_FIELD,
+    CONFUSE, SWAP_POS, GIANT_MODE, MIRROR_CLONE, HOMING_MISSILE, CLEANSE_HEAL,
+    ACT_COUNT
 };
 
 struct ScriptRule {
@@ -42,7 +45,9 @@ Rarity ParseRarityName(const std::string& s);
 struct ParsedBallScript {
     bool ok=false; std::string chatMsg, name; Rarity rarity=Rarity::Ultra;
     int hp=100, dmg=10; float speed=1.0f, size=1.15f;
-    Color color={34,211,238,255}; std::string style="none";
+    Color color={34,211,238,255}; Color accentColor={255,255,255,255};
+    int pattern=0, trailStyle=0, contactMode=0;
+    std::string style="none";
     float regen=0, lifesteal=0, power=1.0f; int shield=0, reflect=0;
     std::vector<ScriptRule> rules;
     std::vector<std::string> warnings;

@@ -54,7 +54,7 @@ class Ball:
                  colore=(56, 189, 248), stile="none", regen=0, scudo=0, riflesso=0, rubavita=0, desc=""):
         self.nome = nome[:22]
         self.rarita = rarita.upper()
-        self.hp = 100
+        self.hp = max(50, min(2000, int(hp)))
         self.dmg = max(0, min(200, int(dmg)))
         self.velocita = velocita
         self.taglia = taglia

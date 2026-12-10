@@ -39,11 +39,12 @@ struct Fighter {
     int blades=0, fibA=3, fibB=5, chargeStack=1, verityLvl=1, reforgeLvl=0, customReflect=0;
     int bounceCount=0, hitCount=0, hurtCount=0;
     bool splitDone=false, startDone=false; float dashBoost=0, hitFlash=0, sqX=1, sqY=1;
+    float giantTimer=0, giantScale=1.0f, confuseTimer=0; int giantDmgBonus=0;
     float vars[6]={0,0,0,0,0,0};
     std::vector<ScriptRule> runtimeRules; std::vector<float> ruleTimers; std::vector<bool> ruleOnce, rulePrevWhen;
     std::vector<Vector2> tail, trail;
 };
-struct Projectile { int team=0, ownerIdx=-1; Vector2 pos{0,0}, vel{0,0}; int dmg=5; Color color=WHITE; float r=0.22f; int bounces=0; float life=3; bool homing=false, pierce=false, hookPull=false, poisonHit=false, healOwner=false; std::vector<int> hitIds; };
+struct Projectile { int team=0, ownerIdx=-1; Vector2 pos{0,0}, vel{0,0}; int dmg=5; Color color=WHITE; float r=0.22f; int bounces=0; float life=3; bool homing=false, pierce=false, hookPull=false, poisonHit=false, healOwner=false, explodeOnHit=false; float explodeRad=2.4f; std::vector<int> hitIds; };
 enum class HazardType { WEB, DARK_WEB, RAIL, DICE, BOMB, CACTUS, SHACKLE, SPIKE, POISON_SPIKE, FROST, ACID, TURRET, CANNON, WDC_CELL, GRAVE_STONE, POTION_HEAL, POTION_POISON, SLIME_BLOB };
 struct Hazard { HazardType type=HazardType::WEB; int team=0, ownerIdx=-1; Vector2 pos{0,0}, vel{0,0}; float w=0, h=0, r=0.9f; int val=1; float life=5, tick=0; };
 struct LaserBeam { int team=0, ownerIdx=-1; Vector2 p1{0,0}, p2{0,0}; float life=0.3f; int dmg=9; Color color=WHITE; std::vector<int> hitIds; };
@@ -62,7 +63,7 @@ public:
     Rectangle bounds{-7.0f, -7.0f, 14.0f, 14.0f};
     bool demo=false, ranked=false, suddenDeath=false, ended=false, training=false;
     float timeMul=1.0f, dmgMul=1.0f;
-    float time=0, hitstop=0, shake=0, wallFlash[4]={0,0,0,0}; int winnerTeam=-1;
+    float time=0, hitstop=0, shake=0, wallFlash[4]={0,0,0,0}; int winnerTeam=-1, vmDepth=0;
     std::vector<Fighter> fighters; std::deque<Projectile> projectiles; std::deque<Hazard> hazards;
     std::deque<LaserBeam> lasers; std::deque<ContinuousBeam> contBeams;
     std::deque<BlackHole> blackHoles; std::deque<TempWall> tempWalls;
@@ -134,7 +135,7 @@ private:
     int mutator=0, roundMut=0, aimPlayer=1, survWave=1, survCarry=0; bool twoPlayer=false, pickingP2=false; float aimAngle2=3.14159f; const BallDef* p2Ball=nullptr; BallDef bossDef;
     void ApplyMutator(ArenaMatch& m, int mut); void SetupMatchExtras(ArenaMatch& m, bool launching); void StartSurvivalWave(); void MakeWaveEnemies(); void SurvHud(); void StartTwoPlayer();
 
-    struct Options { float volume=1.0f; int fps=60; bool vibration=true, killcam=false; int theme=0; bool musicOn=true, freePick=false; } opt;
+    struct Options { float volume=1.0f; int fps=60; bool vibration=true, killcam=false; int theme=0; bool musicOn=true, freePick=false, skipAim=false; } opt;
     struct BallStats { int wins=0, losses=0; };
     std::unordered_map<std::string, BallStats> ballStats; std::string statsFile;
     void LoadStats(); void WriteStats() const; void RecordRoundStat(int winnerTeam);

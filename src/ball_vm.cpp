@@ -26,20 +26,31 @@ Rarity ParseRarityName(const std::string& s) {
     if (u.find("ULTRA")!=std::string::npos) return Rarity::Ultra;
     return Rarity::Raro;
 }
-const char* VmTrigName(VmTrig t) { static const char* n[8]={"ON_START","EVERY","ON_FRAME","ON_WALL","ON_HIT","ON_HURT","ON_KILL","WHEN"}; return n[(int)t%8]; }
+const char* VmTrigName(VmTrig t) {
+    static const char* n[10]={"ON_START","EVERY","ON_FRAME","ON_WALL","ON_HIT","ON_HURT","ON_KILL","WHEN","ON_PROJ_HIT","ON_SHIELD_BREAK"};
+    return n[(int)t%10];
+}
 const char* VmActName(VmAct a) {
-    static const char* n[30]={"SET_VAR","ADD_STAT","DAMAGE","HEAL","STEAL_HP","STEAL_ABILITY","PROJ","LASER","ULTRA_BEAM","BLACK_HOLE","WALL_BARRIER","GRAVITY_FLIP","TIME_SCALE","TELEPORT","DASH","INVERT_VEL","STUN","SLOW","POISON","FREEZE_PROJ","EXPLODE","SHOCKWAVE","SPAWN_MINION","SPAWN_TURRET","HAZARD","PULL","PUSH","SET_POS","SET_VEL","DRAW_FX"};
-    return n[(int)a%30];
+    static const char* n[42]={
+        "SET_VAR","ADD_STAT","DAMAGE","HEAL","STEAL_HP","STEAL_ABILITY",
+        "PROJ","LASER","ULTRA_BEAM","BLACK_HOLE","WALL_BARRIER","GRAVITY_FLIP",
+        "TIME_SCALE","TELEPORT","DASH","INVERT_VEL","STUN","SLOW","POISON",
+        "FREEZE_PROJ","EXPLODE","SHOCKWAVE","SPAWN_MINION","SPAWN_TURRET",
+        "HAZARD","PULL","PUSH","SET_POS","SET_VEL","DRAW_FX",
+        "METEOR","CHAIN_LIGHTNING","SHIELD_BURST","VAMPIRIC_AURA","ORBIT_SAW","MAGNET_FIELD",
+        "CONFUSE","SWAP_POS","GIANT_MODE","MIRROR_CLONE","HOMING_MISSILE","CLEANSE_HEAL"
+    };
+    return n[(int)a%42];
 }
 VmTrig ParseTrigName(const std::string& s) {
     std::string u=s; for(char& c:u) c=(char)std::toupper((unsigned char)c);
-    for(int i=0;i<8;i++) if(u==VmTrigName((VmTrig)i)) return (VmTrig)i;
-    return (VmTrig)std::max(0, std::min(7, std::atoi(u.c_str())));
+    for(int i=0;i<10;i++) if(u==VmTrigName((VmTrig)i)) return (VmTrig)i;
+    return (VmTrig)std::max(0, std::min(9, std::atoi(u.c_str())));
 }
 VmAct ParseActName(const std::string& s) {
     std::string u=s; for(char& c:u) c=(char)std::toupper((unsigned char)c);
-    for(int i=0;i<30;i++) if(u==VmActName((VmAct)i)) return (VmAct)i;
-    return (VmAct)std::max(0, std::min(29, std::atoi(u.c_str())));
+    for(int i=0;i<42;i++) if(u==VmActName((VmAct)i)) return (VmAct)i;
+    return (VmAct)std::max(0, std::min(41, std::atoi(u.c_str())));
 }
 
 struct Parser {
@@ -147,7 +158,7 @@ static std::string NormName(const std::string& s) {
 }
 static bool TryAct(const std::string& raw, VmAct& out) {
     std::string u=NormName(raw); if (u.empty()) return false;
-    for (int i=0;i<30;i++) if (u==VmActName((VmAct)i)) { out=(VmAct)i; return true; }
+    for (int i=0;i<42;i++) if (u==VmActName((VmAct)i)) { out=(VmAct)i; return true; }
     static const struct { const char* a; VmAct v; } al[] = {
         {"PROJECTILE",VmAct::PROJ},{"SHOOT",VmAct::PROJ},{"FIRE",VmAct::PROJ},{"BULLET",VmAct::PROJ},{"PROIETTILI",VmAct::PROJ},{"PROIETTILE",VmAct::PROJ},{"SPARA",VmAct::PROJ},
         {"BLACKHOLE",VmAct::BLACK_HOLE},{"GRAVITY_WELL",VmAct::BLACK_HOLE},{"BUCO_NERO",VmAct::BLACK_HOLE},
@@ -172,15 +183,21 @@ static bool TryAct(const std::string& raw, VmAct& out) {
         {"COPY_ABILITY",VmAct::STEAL_ABILITY},{"STEAL_SKILL",VmAct::STEAL_ABILITY},{"COPY",VmAct::STEAL_ABILITY},{"RUBA_ABILITA",VmAct::STEAL_ABILITY},
         {"LASER_BEAM",VmAct::LASER},{"RAY",VmAct::LASER},{"DEAL_DAMAGE",VmAct::DAMAGE},{"STRIKE",VmAct::DAMAGE},{"HURT",VmAct::DAMAGE},{"DANNO",VmAct::DAMAGE},
         {"HEAL_SELF",VmAct::HEAL},{"REGEN",VmAct::HEAL},{"CURA",VmAct::HEAL},
-        {"BUFF",VmAct::ADD_STAT},{"STAT",VmAct::ADD_STAT},{"MODIFY_STAT",VmAct::ADD_STAT},{"POTENZIA",VmAct::ADD_STAT},{"VAR",VmAct::SET_VAR},{"SET",VmAct::SET_VAR},{"VARIABILE",VmAct::SET_VAR} };
+        {"BUFF",VmAct::ADD_STAT},{"STAT",VmAct::ADD_STAT},{"MODIFY_STAT",VmAct::ADD_STAT},{"POTENZIA",VmAct::ADD_STAT},{"VAR",VmAct::SET_VAR},{"SET",VmAct::SET_VAR},{"VARIABILE",VmAct::SET_VAR},
+        {"METEORA",VmAct::METEOR},{"METEORE",VmAct::METEOR},{"FULMINE",VmAct::CHAIN_LIGHTNING},{"FULMINI",VmAct::CHAIN_LIGHTNING},{"LIGHTNING",VmAct::CHAIN_LIGHTNING},
+        {"SCUDO_ESPLOSIVO",VmAct::SHIELD_BURST},{"AURA_VAMPIRA",VmAct::VAMPIRIC_AURA},{"AURA",VmAct::VAMPIRIC_AURA},{"LAME",VmAct::ORBIT_SAW},{"SEGHE",VmAct::ORBIT_SAW},
+        {"MAGNETE",VmAct::MAGNET_FIELD},{"MAGNET",VmAct::MAGNET_FIELD},{"CONFUSIONE",VmAct::CONFUSE},{"SCAMBIA",VmAct::SWAP_POS},{"SWAP",VmAct::SWAP_POS},
+        {"GIGANTE",VmAct::GIANT_MODE},{"GIANT",VmAct::GIANT_MODE},{"CLONE_SPECCHIO",VmAct::MIRROR_CLONE},{"MIRROR",VmAct::MIRROR_CLONE},
+        {"MISSILI",VmAct::HOMING_MISSILE},{"MISSILE",VmAct::HOMING_MISSILE},{"PURIFICA",VmAct::CLEANSE_HEAL},{"CLEANSE",VmAct::CLEANSE_HEAL}
+    };
     for (const auto& e : al) if (u==e.a) { out=e.v; return true; }
     bool digits=true; for (char c:u) if (!std::isdigit((unsigned char)c)) digits=false;
-    if (digits) { int n=std::atoi(u.c_str()); if (n>=0&&n<30) { out=(VmAct)n; return true; } }
+    if (digits) { int n=std::atoi(u.c_str()); if (n>=0&&n<42) { out=(VmAct)n; return true; } }
     return false;
 }
 static bool TryTrig(const std::string& raw, VmTrig& out) {
     std::string u=NormName(raw); if (u.empty()) return false;
-    for (int i=0;i<8;i++) if (u==VmTrigName((VmTrig)i)) { out=(VmTrig)i; return true; }
+    for (int i=0;i<10;i++) if (u==VmTrigName((VmTrig)i)) { out=(VmTrig)i; return true; }
     static const struct { const char* a; VmTrig v; } al[] = {
         {"START",VmTrig::ON_START},{"ROUND_START",VmTrig::ON_START},{"INIT",VmTrig::ON_START},{"ALL_INIZIO",VmTrig::ON_START},{"INIZIO",VmTrig::ON_START},
         {"TIMER",VmTrig::EVERY},{"INTERVAL",VmTrig::EVERY},{"OGNI",VmTrig::EVERY},{"REPEAT",VmTrig::EVERY},
@@ -189,7 +206,10 @@ static bool TryTrig(const std::string& raw, VmTrig& out) {
         {"ON_COLLIDE",VmTrig::ON_HIT},{"ON_CONTACT",VmTrig::ON_HIT},{"AL_COLPO",VmTrig::ON_HIT},{"COLPO",VmTrig::ON_HIT},
         {"ON_DAMAGE",VmTrig::ON_HURT},{"SE_COLPITA",VmTrig::ON_HURT},{"COLPITA",VmTrig::ON_HURT},
         {"KILL",VmTrig::ON_KILL},{"SE_UCCIDE",VmTrig::ON_KILL},{"UCCIDE",VmTrig::ON_KILL},
-        {"CONDITION",VmTrig::WHEN},{"IF",VmTrig::WHEN},{"QUANDO",VmTrig::WHEN} };
+        {"CONDITION",VmTrig::WHEN},{"IF",VmTrig::WHEN},{"QUANDO",VmTrig::WHEN},
+        {"PROJ_HIT",VmTrig::ON_PROJ_HIT},{"COLPO_PROIETTILE",VmTrig::ON_PROJ_HIT},{"SE_COLPISCE_SPARO",VmTrig::ON_PROJ_HIT},
+        {"SHIELD_BREAK",VmTrig::ON_SHIELD_BREAK},{"ROTTURA_SCUDO",VmTrig::ON_SHIELD_BREAK}
+    };
     for (const auto& e : al) if (u==e.a) { out=e.v; return true; }
     return false;
 }
@@ -197,7 +217,7 @@ static bool TryTrig(const std::string& raw, VmTrig& out) {
 static std::string Upper(std::string s) { for (char& c:s) c=(char)std::toupper((unsigned char)c); return s; }
 static std::string CleanLine(std::string l) {
     l=Trim(l);
-    if (!l.empty() && l[0]=='#') return ""; // commento Python
+    if (!l.empty() && l[0]=='#') return "";
     for (;;) {
         size_t before=l.size();
         while (!l.empty() && (l[0]=='*'||l[0]=='-'||l[0]=='#'||l[0]=='>'||l[0]=='`'||l[0]==' ')) l.erase(0,1);
@@ -216,11 +236,10 @@ static std::string StripQuotes(std::string v) {
     return Trim(v);
 }
 static bool KnownStyle(const std::string& s) {
-    static const char* st[]={"none","blade","axe","spear","mg","orbit","cactus","lightwing","shackles","zone"};
+    static const char* st[]={"none","blade","axe","spear","mg","orbit","cactus","lightwing","shackles","zone","crown","halo","horns","shield_ring","saw","staff"};
     for (const char* x:st) if (s==x) return true; return false;
 }
 
-// Normalizza nomi parametri Python (es. danno -> amt, durata -> dur, raggio -> rad)
 static std::string MapParamKey(const std::string& raw) {
     std::string k = raw; for (char& c : k) c = (char)std::tolower((unsigned char)c);
     if (k=="danno"||k=="valore"||k=="val"||k=="cura") return "amt";
@@ -255,8 +274,8 @@ static void ApplyRuleKV(ScriptRule& r, const std::string& rawK, const std::strin
     else if (k=="spd") r.spd=v; else if (k=="rad") r.rad=v; else if (k=="w") r.w=v; else if (k=="h") r.h=v;
     else if (k=="target") r.target=v; else if (k=="str") r.strArg=v;
     else if (k=="var") r.varIdx=std::max(0,std::min(5,std::atoi(v.c_str())));
-    else if (k=="bnc") r.bnc=std::max(0,std::min(8,std::atoi(v.c_str())));
-    else if (k=="rep") r.repeat=std::max(1,std::min(12,std::atoi(v.c_str())));
+    else if (k=="bnc") r.bnc=std::max(0,std::min(12,std::atoi(v.c_str())));
+    else if (k=="rep") r.repeat=std::max(1,std::min(30,std::atoi(v.c_str())));
     else if (k=="home") r.homing=(v=="true"||v=="True"||std::atoi(v.c_str())!=0);
     else if (k=="pierce") r.pierce=(v=="true"||v=="True"||std::atoi(v.c_str())!=0);
     else if (k=="once") r.once=(v=="true"||v=="True"||std::atoi(v.c_str())!=0);
@@ -264,7 +283,6 @@ static void ApplyRuleKV(ScriptRule& r, const std::string& rawK, const std::strin
     else if (k=="ign") r.ignoreShield=(v=="true"||v=="True"||std::atoi(v.c_str())!=0);
 }
 
-// Prova a leggere una riga in sintassi Python: es. "ogni(2.0): proiettili(danno=8, quantita=3)" oppure "sul_muro(): laser(danno=10)"
 static bool TryParsePythonRule(const std::string& line, ScriptRule& out, std::vector<std::string>& warns) {
     size_t col = std::string::npos; int par = 0; bool inQ = false; char q = 0;
     for (size_t i = 0; i < line.size(); i++) {
@@ -277,7 +295,6 @@ static bool TryParsePythonRule(const std::string& line, ScriptRule& out, std::ve
     if (col == std::string::npos) return false;
     std::string left = Trim(line.substr(0, col)), right = Trim(line.substr(col + 1));
     if (right.empty()) return false;
-    // Left: triggerName o triggerName(args)
     std::string trigName = left, trigArgs;
     size_t lp = left.find('('), rp = left.rfind(')');
     if (lp != std::string::npos && rp != std::string::npos && rp > lp) {
@@ -285,8 +302,6 @@ static bool TryParsePythonRule(const std::string& line, ScriptRule& out, std::ve
     }
     VmTrig trig; if (!TryTrig(trigName, trig)) return false;
     out = ScriptRule{}; out.trig = trig;
-
-    // Right: actName(args)
     std::string actName = right, actArgs;
     size_t alp = right.find('('), arp = right.rfind(')');
     if (alp != std::string::npos && arp != std::string::npos && arp > alp) {
@@ -295,8 +310,6 @@ static bool TryParsePythonRule(const std::string& line, ScriptRule& out, std::ve
     VmAct act; if (!TryAct(actName, act)) { warns.push_back("azione sconosciuta '" + actName + "'"); return false; }
     out.act = act;
     if (Upper(NormName(actName)) == "FERMA_TEMPO") out.amt = "0";
-
-    // Argomenti trigger (posizionale o key=val)
     if (!trigArgs.empty()) {
         if (trigArgs.find('=') != std::string::npos) {
             bool dummyA = true, bad = false;
@@ -306,7 +319,6 @@ static bool TryParsePythonRule(const std::string& line, ScriptRule& out, std::ve
             if (trig == VmTrig::EVERY) out.interval = v; else if (trig == VmTrig::WHEN) out.cond = v;
         }
     }
-    // Argomenti azione
     if (!actArgs.empty()) {
         bool dummyA = true, bad = false;
         for (const auto& kv : SplitKV(actArgs)) ApplyRuleKV(out, kv.first, kv.second, dummyA, bad, warns);
@@ -318,12 +330,8 @@ ParsedBallScript ParseAIScript(const std::string& raw) {
     ParsedBallScript res; std::istringstream iss(raw); std::string line;
     while (std::getline(iss, line)) {
         line=CleanLine(line); if (line.empty()) continue;
-
-        // 1) Sintassi Python per le regole: ogni(2): proiettili(...)
         ScriptRule pyRule;
-        if (TryParsePythonRule(line, pyRule, res.warnings)) { if (res.rules.size() < 12) res.rules.push_back(pyRule); continue; }
-
-        // 2) Chiave: valore OPPURE Python chiave = valore
+        if (TryParsePythonRule(line, pyRule, res.warnings)) { if (res.rules.size() < 32) res.rules.push_back(pyRule); continue; }
         std::string key, val;
         size_t c = line.find(':'), eq = line.find('=');
         if (c != std::string::npos && (eq == std::string::npos || c < eq)) {
@@ -335,23 +343,30 @@ ParsedBallScript ParseAIScript(const std::string& raw) {
 
         while (!key.empty() && (std::isdigit((unsigned char)key.back())||key.back()==' ')) key.pop_back();
         if (key=="CHAT"||key=="DESCRIZIONE"||key=="DESC") res.chatMsg=StripQuotes(val);
-        else if (key=="NAME"||key=="NOME") { res.name=StripQuotes(val); if (res.name.size()>22) { size_t k=22; while (k>0 && ((unsigned char)res.name[k]&0xC0)==0x80) k--; res.name.resize(k); } }
+        else if (key=="NAME"||key=="NOME") { res.name=StripQuotes(val); if (res.name.size()>26) { size_t k=26; while (k>0 && ((unsigned char)res.name[k]&0xC0)==0x80) k--; res.name.resize(k); } }
         else if (key=="RARITY"||key=="RARITA") res.rarity=ParseRarityName(StripQuotes(val));
-        else if (key=="HP"||key=="VITA") res.hp=100;
-        else if (key=="DMG"||key=="DANNO") res.dmg=std::max(0,std::min(200,std::atoi(val.c_str())));
-        else if (key=="SPEED"||key=="VELOCITA") res.speed=std::max(0.3f,std::min(3.0f,std::strtof(val.c_str(),nullptr)));
-        else if (key=="REGEN"||key=="RIGENERAZIONE") res.regen=std::max(0.0f,std::min(100.0f,std::strtof(val.c_str(),nullptr)));
-        else if (key=="POWER"||key=="POTENZA") res.power=std::max(0.2f,std::min(4.0f,std::strtof(val.c_str(),nullptr)));
-        else if (key=="SHIELD"||key=="SCUDO") res.shield=std::max(0,std::min(2000,std::atoi(val.c_str())));
-        else if (key=="REFLECT"||key=="RIFLESSO") res.reflect=std::max(0,std::min(200,std::atoi(val.c_str())));
-        else if (key=="LIFESTEAL"||key=="RUBAVITA") res.lifesteal=std::max(0.0f,std::min(100.0f,std::strtof(val.c_str(),nullptr)));
-        else if (key=="SIZE"||key=="TAGLIA") res.size=std::max(0.6f,std::min(2.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="HP"||key=="VITA") res.hp=std::max(50,std::min(2000,std::atoi(val.c_str())));
+        else if (key=="DMG"||key=="DANNO") res.dmg=std::max(0,std::min(500,std::atoi(val.c_str())));
+        else if (key=="SPEED"||key=="VELOCITA") res.speed=std::max(0.2f,std::min(5.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="REGEN"||key=="RIGENERAZIONE") res.regen=std::max(0.0f,std::min(200.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="POWER"||key=="POTENZA") res.power=std::max(0.2f,std::min(5.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="SHIELD"||key=="SCUDO") res.shield=std::max(0,std::min(5000,std::atoi(val.c_str())));
+        else if (key=="REFLECT"||key=="RIFLESSO") res.reflect=std::max(0,std::min(500,std::atoi(val.c_str())));
+        else if (key=="LIFESTEAL"||key=="RUBAVITA") res.lifesteal=std::max(0.0f,std::min(200.0f,std::strtof(val.c_str(),nullptr)));
+        else if (key=="SIZE"||key=="TAGLIA") res.size=std::max(0.3f,std::min(3.5f,std::strtof(val.c_str(),nullptr)));
         else if (key=="STYLE"||key=="STILE") { std::string st=StripQuotes(val); for(char& ch:st) ch=(char)std::tolower((unsigned char)ch); res.style=KnownStyle(st)?st:"none"; }
+        else if (key=="PATTERN"||key=="MOTIVO") res.pattern=std::max(0,std::min(4,std::atoi(val.c_str())));
+        else if (key=="TRAIL"||key=="SCIA") res.trailStyle=std::max(0,std::min(5,std::atoi(val.c_str())));
+        else if (key=="CONTACT"||key=="CONTATTO") res.contactMode=std::max(0,std::min(2,std::atoi(val.c_str())));
         else if (key=="COLOR"||key=="COLORE") {
             std::string v=val; for(char& ch:v) if(!std::isdigit((unsigned char)ch)) ch=' ';
             int r=34,g=211,b=238; std::istringstream cs(v);
             if (cs>>r>>g>>b) res.color={(unsigned char)std::max(0,std::min(255,r)),(unsigned char)std::max(0,std::min(255,g)),(unsigned char)std::max(0,std::min(255,b)),255};
-        } else if (key=="RULE" && res.rules.size()<12) {
+        } else if (key=="ACCENT"||key=="ACCENTO") {
+            std::string v=val; for(char& ch:v) if(!std::isdigit((unsigned char)ch)) ch=' ';
+            int r=255,g=255,b=255; std::istringstream cs(v);
+            if (cs>>r>>g>>b) res.accentColor={(unsigned char)std::max(0,std::min(255,r)),(unsigned char)std::max(0,std::min(255,g)),(unsigned char)std::max(0,std::min(255,b)),255};
+        } else if (key=="RULE" && res.rules.size()<32) {
             ScriptRule r; bool badRule=false, haveAct=false;
             for (const auto& kv : SplitKV(val)) ApplyRuleKV(r, kv.first, kv.second, haveAct, badRule, res.warnings);
             if (!haveAct && !badRule) { badRule=true; res.warnings.push_back("regola senza azione"); }
@@ -406,6 +421,8 @@ std::string RulesToPython(const std::vector<ScriptRule>& rules) {
         else if (r.trig == VmTrig::ON_HURT) tn = "se_colpita(";
         else if (r.trig == VmTrig::ON_KILL) tn = "se_uccide(";
         else if (r.trig == VmTrig::WHEN) tn = "quando(" + QuoteVal(r.cond);
+        else if (r.trig == VmTrig::ON_PROJ_HIT) tn = "colpo_proiettile(";
+        else if (r.trig == VmTrig::ON_SHIELD_BREAK) tn = "rottura_scudo(";
         if (r.once) { if (tn.back() != '(') tn += ", "; tn += "una_volta=1"; }
         if (r.trig != VmTrig::WHEN && r.cond != d.cond) { if (tn.back() != '(') tn += ", "; tn += "cond=" + QuoteVal(r.cond); }
         tn += ")";
@@ -440,7 +457,10 @@ std::string RuleSummary(const ScriptRule& r) {
         case VmTrig::ON_HIT: t="Al colpo"; break;
         case VmTrig::ON_HURT: t="Se colpita"; break;
         case VmTrig::ON_KILL: t="Se uccide"; break;
-        case VmTrig::WHEN: t="Quando "+r.cond; break; default: t="Regola"; break;
+        case VmTrig::WHEN: t="Quando "+r.cond; break;
+        case VmTrig::ON_PROJ_HIT: t="Sparo colpisce"; break;
+        case VmTrig::ON_SHIELD_BREAK: t="Scudo rotto"; break;
+        default: t="Regola"; break;
     }
     t += "  >  "; t += VmActName(r.act);
     if (r.once) t += "  (1 volta)";

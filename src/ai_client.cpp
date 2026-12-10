@@ -304,10 +304,10 @@ STYLE: <none|blade|axe|spear|mg|orbit|cactus|lightwing|shackles|zone>
 RULE: trig=<TRIG> act=<ACT> [parametri]   (1..10 righe)
 
 Parametri RULE: cond int amt dur cnt x y ang spd rad w h target str var bnc rep home pierce once track ign.
-TRIG: ON_START | EVERY | ON_FRAME | ON_WALL | ON_HIT | ON_HURT | ON_KILL | WHEN.
+TRIG: ON_START | EVERY | ON_FRAME | ON_WALL | ON_HIT | ON_HURT | ON_KILL | WHEN | ON_PROJ_HIT | ON_SHIELD_BREAK.
 )PROMPT";
 
-static const char* kPromptB = R"PROMPT(ACT: PROJ(cnt,ang,spd,amt,rad,bnc,home,pierce) | LASER(cnt,ang,amt,bnc) | ULTRA_BEAM(dur,amt,bnc,track) | BLACK_HOLE(x,y,dur,rad,amt,spd) | WALL_BARRIER(x,y,w,h,dur,bnc) | GRAVITY_FLIP(x,y,dur,target) | TIME_SCALE(amt,dur,target) | TELEPORT(x,y,target=behind) | DASH(ang,spd) | INVERT_VEL(target=self|enemy) | STUN(dur) | SLOW(dur) | POISON(amt,dur) | DAMAGE(amt,target=all,ign) | HEAL(amt) | STEAL_HP(amt) | STEAL_ABILITY(once=1) | EXPLODE(amt,rad) | SHOCKWAVE(amt,rad) | FREEZE_PROJ | SPAWN_MINION(cnt,amt) | SPAWN_TURRET(amt,dur) | HAZARD(str=web|darkweb|frost|acid|shackle|dice|spike|bomb,x,y,rad,dur,amt) | PULL(spd) | PUSH(spd) | SET_POS(x,y) | SET_VEL(x,y) | DRAW_FX(str) | SET_VAR(var=0..5,amt) | ADD_STAT(str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect,amt).
+static const char* kPromptB = R"PROMPT(ACT: PROJ(cnt,ang,spd,amt,rad,bnc,home,pierce) | LASER(cnt,ang,amt,bnc) | ULTRA_BEAM(dur,amt,bnc,track) | BLACK_HOLE(x,y,dur,rad,amt,spd) | WALL_BARRIER(x,y,w,h,dur,bnc) | GRAVITY_FLIP(x,y,dur,target) | TIME_SCALE(amt,dur,target) | TELEPORT(x,y,target=behind) | DASH(ang,spd) | INVERT_VEL(target=self|enemy) | STUN(dur) | SLOW(dur) | POISON(amt,dur) | DAMAGE(amt,target=all,ign) | HEAL(amt) | STEAL_HP(amt) | STEAL_ABILITY(once=1) | EXPLODE(amt,rad) | SHOCKWAVE(amt,rad) | FREEZE_PROJ | SPAWN_MINION(cnt,amt) | SPAWN_TURRET(amt,dur) | HAZARD(str=web|darkweb|frost|acid|shackle|dice|spike|bomb,x,y,rad,dur,amt) | PULL(spd) | PUSH(spd) | SET_POS(x,y) | SET_VEL(x,y) | DRAW_FX(str) | SET_VAR(var=0..5,amt) | ADD_STAT(str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect,amt) | METEOR(cnt,amt,rad,x,y) | CHAIN_LIGHTNING(cnt,amt,dur) | SHIELD_BURST(amt,rad) | VAMPIRIC_AURA(amt,rad) | ORBIT_SAW(cnt) | MAGNET_FIELD(rad,spd) | CONFUSE(dur) | SWAP_POS | GIANT_MODE(amt,dur,rad) | MIRROR_CLONE(cnt,amt) | HOMING_MISSILE(cnt,amt,spd,rad) | CLEANSE_HEAL(amt).
 Vars: hp maxhp hppct dmg speed r x y vx vy blades shield ehp emaxhp ehppct ex ey evx evy er dist angle time bounces hits hurts i v0..v5 pi rand sin cos abs sqrt min max clamp.
 ESEMPIO:
 CHAT: Apre un buco nero sul nemico e ferma il tempo sotto il 35% di vita.
@@ -507,7 +507,7 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
     if (hasAny({ "lame", "lama", "orbit" })) { style = hasAny({ "lame", "lama" }) ? "blade" : "orbit"; rules.push_back("RULE: trig=ON_START act=ADD_STAT str=\"blades\" amt=\"3\" once=\"1\""); }
 
     if (rules.empty()) rules.push_back("RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"8\" cnt=\"2\" ang=\"angle\" spd=\"14\" rad=\"0.25\" bnc=\"1\"");
-    while (rules.size() > 10) rules.pop_back();
+    while (rules.size() > 30) rules.pop_back();
 
     std::ostringstream out;
     out << "CHAT: Palla creata in modalità Locale (Offline) con " << rules.size() << " abilità!\n"
