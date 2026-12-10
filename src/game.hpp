@@ -19,8 +19,12 @@ constexpr int VIRT_H = 600;
 enum class GameState { LOBBY, COLLECTION, AI_CHAT, RPS, DRAFT, ALL_PICK, AIM, ARENA, ROUND_END, UPGRADE, RESULT, EDIT, TIER, SETTINGS };
 enum class GameMode { MODE_1V1=0, MODE_2V2, MODE_FUSION, MODE_RANKED, MODE_TOURNAMENT, MODE_RPS, MODE_SURVIVAL, MODE_BOSS, MODE_BRAWL };
 
+struct InputState;
 struct BallDef {
-    std::string id, name; Rarity rarity=Rarity::Raro; Color color=WHITE; int hp=100, dmg=8;
+    std::string id, name; Rarity rarity=Rarity::Raro;
+    Color color=WHITE; Color accentColor={255,255,255,255};
+    int pattern=0, trailStyle=0, contactMode=0;
+    int hp=100, dmg=8;
     float speedMult=1.0f, baseRadius=1.15f; std::string visualStyle="none";
     bool isCustom=false; std::string customPrompt; std::vector<ScriptRule> scriptRules; std::string desc;
     float power=1.0f;
@@ -33,7 +37,8 @@ struct BallDef {
 };
 struct Fighter {
     const BallDef* def=nullptr; const BallDef* fusedDef=nullptr; const BallDef* stolenDef=nullptr;
-    int team=0; bool isMinion=false, brawler=false; Vector2 brawlMove{0,0}; float brawlAttackCd=0, wallBounceCd=0; Vector2 drift{0,0}; float boostMul=1.0f; bool boostOn=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
+    int team=0; bool isMinion=false, brawler=false; Vector2 brawlMove{0,0}; float brawlAttackCd=0, wallBounceCd=0;
+    Vector2 drift{0,0}; float boostMul=1.0f; bool boostOn=false; Vector2 anchor{0,0}; Vector2 pos{0,0}, vel{0,0}; float r=1.15f;
     int hp=100, maxHp=100, bonusDmg=0, shield=0; float speedMult=1.0f;
     float stun=0, slow=0, poison=0, poisonDps=4.0f, regen=0, timerA=0, timerB=0, timerAux=0, angle=0, look=0;
     int blades=0, fibA=3, fibB=5, chargeStack=1, verityLvl=1, reforgeLvl=0, customReflect=0;
@@ -115,7 +120,7 @@ private:
     int allyHearts=3, enemyHearts=3, roundNum=1, lastRoundWinner=0; float roundBannerTimer=0;
     std::vector<const BallDef*> draftChoices; const BallDef* selectedPrimary=nullptr; const BallDef* selectedSecondary=nullptr;
     std::vector<std::pair<const BallDef*, const BallDef*>> roundEnemies; const BallDef* roundAlly=nullptr;
-    bool pickingSecondFusion=false; float aimAngle=0, aimTimer=8.0f;
+    bool pickingSecondFusion=false; float aimAngle=0, aimTimer=4.0f;
     int upgHp=0, upgDmg=0; float upgSpd=1.0f, upgRegen=0; int upgOptions[3]={0,1,2};
     int rpsPlayer=-1, rpsEnemy=-1, rpsOutcome=0; float rpsShowTimer=0;
 
@@ -127,7 +132,7 @@ private:
     BallDef liveDraft; bool liveActive=false; std::string liveChat, liveSeen; float liveTimer=0;
     unsigned aiJobId=0, aiResultSid=0; std::atomic<unsigned> aiRunSid{0}; std::atomic<int> aiRunKind{0}; bool aiRetried=false, aiWarmed=false; int aiMode=1; std::string savedModel;
     bool ruleEdit=false; int ruleIdx=-1, rulePage=0, ruleCat=0; ScriptRule ruleDraft; void OpenRuleEditor(int idx); void RuleEditorModal();
-    int ruleTextTarget=0; std::string ruleTextBuf; // formula personalizzata nel RuleEditor
+    int ruleTextTarget=0; std::string ruleTextBuf;
     bool codeOpen=false, codePython=true, syntaxOpen=false; std::string codeBuf, codeErr; void CodeModal(); void SyntaxModal();
     bool aiUnseen=false, diagOpen=false; BallDef* aiEditTarget=nullptr; void DiagModal();
     void ApplyLiveText(const std::string& text); void Warmup(); bool AiBusyHere() const { return aiBusy.load() && aiRunSid.load()==aiJobId; }
@@ -143,11 +148,11 @@ private:
     std::string collSearch; bool collMineOnly=false; int collFocus=0; float draftWaitTimer=0;
     Vector2 joyCenter{0,0}; bool joyActive=false; float brawlAimAng=0;
 
-    // Bluetooth PvP
     bool btOpen=false, btActive=false, btIsHost=false, btClientReady=false, btHostReady=false;
     std::string btPeerName, btClientBallId; float btClientAim=3.14159f, btSyncT=0;
     std::vector<std::pair<std::string,std::string>> btPaired;
     void BtModal(); void BtHandleNet(float dt); void BtSendState(); void BtSendInput(Vector2 mv, float aim, bool fire);
+
     std::string settingsFile; float killCam=0; bool killCamPlayed=false; Vector2 killPos{0,0};
     void LoadSettings(); void WriteSettings() const; void ApplySettings(); void ScreenSettings();
 
