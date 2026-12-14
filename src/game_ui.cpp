@@ -358,7 +358,7 @@ void PallaGame::OpenAiChatStudio() {
     ChatTurn g; g.isUser = false; g.text = "Ciao! Descrivimi la palla che vuoi: buchi neri, stop del tempo, laser rimbalzanti, ruba-abilità... Usa Gemini oppure passa a 'Modo: Locale' per generare offline in 0 ms!";
     chatHistory.push_back(g); chatInput.clear(); chatStick = true; nativeTarget = 0; aiEditMode = false; aiJobId++; aiRetried = false; liveActive = false; if (aiBusy.load()) AiCancel(); Warmup();
     state = GameState::AI_CHAT; SND(SFX_CLICK);
-    if (geminiApiKey.empty() && aiMode != 3) { keyModal = true; modalKey.clear(); modalError.clear(); modalOffer = false; }
+    if (geminiApiKey.empty() && aiMode < 2) { keyModal = true; modalKey.clear(); modalError.clear(); modalOffer = false; }
 }
 
 void PallaGame::StartAiJob(AiJob kind, const std::string& hiddenTurn) {
@@ -393,6 +393,11 @@ void PallaGame::SendAiChatMessage() {
     std::string msg = chatInput; while (!msg.empty() && (msg.back() == ' ' || msg.back() == '\n')) msg.pop_back();
     if (msg.empty()) return;
     if (aiBusy.load()) { SetToast(AiBusyHere() ? "AI al lavoro: attendi o premi STOP" : "Un attimo, chiudo la richiesta precedente..."); return; }
+    if (aiMode == 2) {
+        ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true;
+        AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt); HandleAiResult(loc, AiJob::CHAT);
+        return;
+    }
     if (aiMode == 3) {
         ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true; aiRetried = false;
         if (LocalLlmHasModelFile()) StartAiJob(AiJob::CHAT);
@@ -409,7 +414,7 @@ static bool HasKeyLine(const std::string& text, const char* key) {
     std::istringstream is(text); std::string l; size_t kl = std::strlen(key);
     while (std::getline(is, l)) {
         size_t i = 0; while (i < l.size() && (l[i] == ' ' || l[i] == '*' || l[i] == '-' || l[i] == '#' || l[i] == '`')) i++;
-        if (l.size() - i > kl && (l[i + kl] == ':' || l[i + kl] == ' ' || l[i + kl] == '*')) { bool ok = true; for (size_t k = 0; k < kl; k++) if (std::toupper((unsigned char)l[i + k]) != key[k]) { ok = false; break; } if (ok) return true; }
+        if (l.size() - i > kl && (l[i + kl] == ':' || l[i + kl] == '=' || l[i + kl] == ' ' || l[i + kl] == '*')) { bool ok = true; for (size_t k = 0; k < kl; k++) if (std::toupper((unsigned char)l[i + k]) != key[k]) { ok = false; break; } if (ok) return true; }
     }
     return false;
 }
@@ -944,7 +949,7 @@ void PallaGame::ScreenAiChat() {
     DrawRectangle(0, 0, (int)std::ceil(W), 58, { 8, 12, 24, 235 }); DrawRectangle(0, 57, (int)std::ceil(W), 1, { 255, 255, 255, 26 });
     if (ui.Button({ 14, 9, 118, 40 }, "Indietro", Pal::PanelHi, Pal::Text, 16)) { if (aiEditMode) state = GameState::EDIT; else Go(GameState::COLLECTION); return; }
     ui.Text("AI STUDIO", 148, 9, 26, Pal::Text, true);
-    ui.Text(aiMode == 3 ? (LocalLlmHasModelFile() ? "LLM Locale GGUF (Qwen2.5-0.5B offline)" : "AI Locale veloce (o scarica Qwen2.5-0.5B)") : (AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str()), 150, 36, 12.5f, aiMode == 3 ? Pal::Green : Pal::Muted);
+    ui.Text(aiMode == 2 ? "AI Locale Istantanea (0 ms, offline)" : (aiMode == 3 ? (LocalLlmHasModelFile() ? "LLM Qwen2.5-0.5B Offline (-O3)" : "AI Locale (scarica Qwen2.5 per LLM)") : (AiGetModel().empty() ? "creatore di palle con Gemini" : ("Gemini  -  " + AiGetModel()).c_str())), 150, 36, 12.5f, aiMode >= 2 ? Pal::Green : Pal::Muted);
 #ifdef _WIN32
     if (aiMode == 3 && !LocalLlmHasModelFile()) {
         if (LocalLlmDownloading()) {
@@ -959,9 +964,9 @@ void PallaGame::ScreenAiChat() {
     bool hasKey = !geminiApiKey.empty();
     if (ui.Button({ W - 354.0f, 9, 196, 40 }, hasKey ? "API Key: OK (cambia)" : "IMPOSTA API KEY", hasKey ? Color{ 28, 92, 62, 255 } : Pal::Orange, hasKey ? Pal::Text : Color{ 40, 20, 4, 255 }, 15)) { keyModal = true; modalKey = geminiApiKey; modalError.clear(); modalOffer = false; }
     if (ui.Button({ W - 150.0f, 9, 136, 40 }, "Ottieni key", Pal::Blue, WHITE, 15)) OpenURL("https://aistudio.google.com/apikey");
-    { static const char* modeNm[4] = { "Modo: Turbo", "Modo: Veloce", "Modo: Accurata", "Modo: Locale" };
-      static const char* modeTip[4] = { "Turbo: Gemini Lite velocissimo", "Veloce: Gemini Flash atomico (consigliato)", "Accurata: Gemini Flash con ragionamento", "Locale (Offline): AI integrata 0 ms senza internet né API key!" };
-      if (ui.Chip({ W - 484.0f, 14, 118, 30 }, modeNm[aiMode % 4], aiMode == 3 ? Pal::Green : Pal::Gold, true, 13.0f)) { aiMode = (aiMode + 1) % 4; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); }
+    { static const char* modeNm[4] = { "Modo: Gemini Lite", "Modo: Gemini Flash", "Modo: Locale 0ms", "Modo: Qwen 0.5B" };
+      static const char* modeTip[4] = { "Gemini 3.5 Flash Lite", "Gemini 3.8 / 3.7 Flash", "Locale (0ms): crea subito senza internet!", "Qwen 0.5B (GGUF): modello neurale offline" };
+      if (ui.Chip({ W - 498.0f, 14, 132, 30 }, modeNm[aiMode % 4], aiMode >= 2 ? Pal::Green : Pal::Gold, true, 12.5f)) { aiMode = (aiMode + 1) % 4; AiSetMode(aiMode); WriteKey(); SetToast(modeTip[aiMode]); }
       if (ui.Chip({ W - 596.0f, 14, 100, 30 }, "Test rete", Pal::Cyan, false, 13.0f)) { diagOpen = true; StartDiag(); } }
 
     float rw = 340, gap = 14; Rectangle chat = { 14, 68, W - 28 - rw - gap, H - 80 }, side = { W - 14 - rw, 68, rw, H - 80 };
@@ -1418,6 +1423,7 @@ void PallaGame::SaveEdit() {
         aiEditMode = false; state = GameState::COLLECTION; collScroll = 1e6f; SND(SFX_WIN);
         return;
     }
+    editDraft.power = 1.0f;
     ApplyDraftTo(*editTarget, editDraft);
     if (editBuiltin) { editedIds.insert(editTarget->id); WriteEdits(); } else WriteCustomBalls();
     spriteRefresh.push_back(editTarget); SetToast("Palla \"" + editTarget->name + "\" aggiornata!");
@@ -1591,7 +1597,15 @@ void PallaGame::ScreenEdit() {
         if (ui.Button({ rx + 92, top, 136, 28 }, "+ Nuova abilità", Pal::Green, { 6, 30, 18, 255 }, 12.5f)) { if (editDraft.scriptRules.size() < 32) OpenRuleEditor(-1); else SetToast("Massimo 32 abilità per palla"); }
         float bx = rx + rw;
         bx -= 84; if (ui.Button({ bx, top, 84, 28 }, "Sintassi", Pal::PanelHi, Pal::Gold, 12.5f)) { syntaxOpen = true; SND(SFX_CLICK); } bx -= 6;
-        bx -= 118; if (ui.Button({ bx, top, 118, 28 }, "Codice / Python", Pal::PanelHi, Pal::Cyan, 12.5f)) { codePython = true; codeBuf = RulesToPython(editDraft.scriptRules); codeErr.clear(); codeOpen = true; SND(SFX_CLICK); } bx -= 6;
+        bx -= 118; if (ui.Button({ bx, top, 118, 28 }, "Codice / Python", Pal::PanelHi, Pal::Cyan, 12.5f)) {
+            codePython = true;
+            char hdr[240];
+            std::snprintf(hdr, sizeof(hdr), "nome = \"%s\"\nhp = %d\ndanno = %d\nvelocita = %.2f\ntaglia = %.2f\ncolore = (%d,%d,%d)\nstile = \"%s\"\ncontatto = %d\n",
+                editDraft.name.c_str(), editDraft.hp, editDraft.dmg, editDraft.speedMult, editDraft.baseRadius,
+                (int)editDraft.color.r, (int)editDraft.color.g, (int)editDraft.color.b, editDraft.visualStyle.c_str(), editDraft.contactMode);
+            codeBuf = std::string(hdr) + RulesToPython(editDraft.scriptRules);
+            codeErr.clear(); codeOpen = true; SND(SFX_CLICK);
+        } bx -= 6;
         bx -= 84; if (ui.Button({ bx, top, 84, 28 }, "Incolla", Pal::PanelHi, Pal::Text, 12.5f)) {
             ParsedBallScript ps = ParseAIScript(ClipGet());
             if (!ps.rules.empty()) { editDraft.scriptRules = ps.rules; SetToast(ps.warnings.empty() ? "Regole incollate" : "Regole incollate (" + std::to_string(ps.warnings.size()) + " ignorate)"); }
@@ -2150,7 +2164,16 @@ void PallaGame::CodeModal() {
     if (ui.Chip({ r.x + r.width - 210, r.y + 14, 186, 30 }, codePython ? "Vista: Python semplice" : "Vista: RULE:", Pal::Purple, true, 12.5f)) {
         ParsedBallScript ps = ParseAIScript(codeBuf);
         codePython = !codePython;
-        if (!ps.rules.empty()) codeBuf = codePython ? RulesToPython(ps.rules) : RulesToText(ps.rules);
+        if (codePython) {
+            char hdr[240];
+            std::snprintf(hdr, sizeof(hdr), "nome = \"%s\"\nhp = %d\ndanno = %d\nvelocita = %.2f\ntaglia = %.2f\ncolore = (%d,%d,%d)\nstile = \"%s\"\ncontatto = %d\n",
+                editDraft.name.c_str(), editDraft.hp, editDraft.dmg, editDraft.speedMult, editDraft.baseRadius,
+                (int)editDraft.color.r, (int)editDraft.color.g, (int)editDraft.color.b, editDraft.visualStyle.c_str(), editDraft.contactMode);
+            codeBuf = std::string(hdr) + RulesToPython(ps.rules.empty() ? editDraft.scriptRules : ps.rules);
+        } else {
+            BallDef tmp = editDraft; if (!ps.rules.empty()) tmp.scriptRules = ps.rules;
+            codeBuf = ScriptText(tmp);
+        }
     }
     Rectangle box = { r.x + 24, r.y + 56, r.width - 48, r.height - 180 };
     ui.Panel(box, 12, { 10, 15, 28, 255 }, Pal::Border, 1.3f, false);
@@ -2175,11 +2198,19 @@ void PallaGame::CodeModal() {
     if (ui.Button({ r.x + 24, fy, 150, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) codeOpen = false;
     if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {
         ParsedBallScript ps = ParseAIScript(codeBuf);
-        if (!ps.rules.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) {
-            if (!ps.name.empty()) editDraft.name = ps.name;
+        if (!ps.rules.empty() || !ps.name.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) {
+            if (HasKeyLine(codeBuf, "NAME") || HasKeyLine(codeBuf, "NOME")) editDraft.name = ps.name;
+            if (HasKeyLine(codeBuf, "HP") || HasKeyLine(codeBuf, "VITA")) editDraft.hp = ps.hp;
+            if (HasKeyLine(codeBuf, "DMG") || HasKeyLine(codeBuf, "DANNO")) editDraft.dmg = ps.dmg;
+            if (HasKeyLine(codeBuf, "SPEED") || HasKeyLine(codeBuf, "VELOCITA")) editDraft.speedMult = ps.speed;
+            if (HasKeyLine(codeBuf, "SIZE") || HasKeyLine(codeBuf, "TAGLIA")) editDraft.baseRadius = ps.size;
+            if (HasKeyLine(codeBuf, "COLOR") || HasKeyLine(codeBuf, "COLORE")) editDraft.color = ps.color;
+            if (HasKeyLine(codeBuf, "STYLE") || HasKeyLine(codeBuf, "STILE")) editDraft.visualStyle = ps.style;
+            if (HasKeyLine(codeBuf, "CONTACT") || HasKeyLine(codeBuf, "CONTATTO")) editDraft.contactMode = ps.contactMode;
+            editDraft.power = 1.0f;
             editDraft.scriptRules = ps.rules; codeOpen = false; codeErr.clear();
-            SetToast(ps.warnings.empty() ? "Regole applicate!" : "Applicate (" + std::to_string(ps.warnings.size()) + " ignorate)"); SND(SFX_WIN);
-        } else { codeErr = "Nessuna regola valida riconosciuta. Controlla la guida sintassi."; SND(SFX_KO); }
+            SetToast(ps.warnings.empty() ? "Codice applicato alla palla!" : "Applicato (" + std::to_string(ps.warnings.size()) + " righe ignorate)"); SND(SFX_WIN);
+        } else { codeErr = "Nessuna riga valida riconosciuta. Controlla la guida sintassi."; SND(SFX_KO); }
     }
 }
 

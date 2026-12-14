@@ -44,6 +44,11 @@ set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_RPC OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(llama GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git GIT_TAG b5200 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(llama)
+foreach(_lt llama ggml ggml-cpu ggml-base)
+    if(TARGET ${_lt})
+        target_compile_options(${_lt} PRIVATE -O3)
+    endif()
+endforeach()
 target_link_libraries({target_name} llama android)
 """
 

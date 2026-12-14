@@ -109,6 +109,7 @@ void LocalLlmStartDownload() {
                 };
                 for (int i = 0; i < 2 && !ok; i++) {
                     HINTERNET hR = WinHttpOpenRequest(hC, L"GET", paths[i], nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+                    if (hR) { DWORD rp = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS; WinHttpSetOption(hR, WINHTTP_OPTION_REDIRECT_POLICY, &rp, sizeof(rp)); }
                     if (hR && WinHttpSendRequest(hR, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(hR, nullptr)) {
                         DWORD code = 0, sz = sizeof(code);
                         WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
@@ -218,7 +219,7 @@ static std::string RunOnce(llama_model* model, const std::string& prompt, float 
 
     if (okDecode) {
         char buf[128];
-        for (int step = 0; step < 260; step++) {
+        for (int step = 0; step < 180; step++) {
             if (g_cancel.load()) break;
             llama_token id = llama_sampler_sample(smpl, ctx, -1);
             if (llama_vocab_is_eog(vocab, id)) break;

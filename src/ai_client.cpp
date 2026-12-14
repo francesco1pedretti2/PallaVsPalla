@@ -138,9 +138,8 @@ static HINTERNET WinSession() {
     }
     return s;
 }
-static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body) {
-    HttpResp r; HINTERNET hS = WinSession();
-    if (!hS) { r.err = "WinHTTP non disponibile"; return r; }
+static HttpResp HttpCallWin(HINTERNET hS, const char* method, const std::string& path, const std::string& key, const std::string& body) {
+    HttpResp r;
     std::wstring wHost(kHost, kHost + std::strlen(kHost)), wPath(path.begin(), path.end()), wMethod(method, method + std::strlen(method));
     HINTERNET hC = WinHttpConnect(hS, wHost.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hC) { r.err = "connessione fallita"; return r; }
@@ -165,6 +164,17 @@ static HttpResp HttpCallPlat(const char* method, const std::string& path, const 
         }
     }
     WinHttpCloseHandle(hR); WinHttpCloseHandle(hC);
+    return r;
+}
+static HttpResp HttpCallPlat(const char* method, const std::string& path, const std::string& key, const std::string& body) {
+    HINTERNET hS = WinSession();
+    if (!hS) { HttpResp r; r.err = "WinHTTP non disponibile"; return r; }
+    HttpResp r = HttpCallWin(hS, method, path, key, body);
+    if (r.status == 0 && !g_cancel.load()) {
+        static std::mutex dmx; static HINTERNET hDirect = nullptr;
+        { std::lock_guard<std::mutex> lk(dmx); if (!hDirect) { hDirect = WinHttpOpen(L"PallaVsPalla/3.0", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0); if (hDirect) WinHttpSetTimeouts(hDirect, 8000, 8000, 15000, 28000); } }
+        if (hDirect) { HttpResp r2 = HttpCallWin(hDirect, method, path, key, body); if (r2.status != 0) return r2; }
+    }
     return r;
 }
 #elif defined(__ANDROID__)
@@ -343,10 +353,11 @@ static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& tu
 
 static std::vector<int> ThinkOrder(const std::string& model, int mode) {
     std::string l = Lower(model);
-    if (l.rfind("gemini-2.5", 0) == 0) return mode == 2 ? std::vector<int>{ 0, 1 } : std::vector<int>{ 1, 0 };
-    if (Has(l, "lite")) return { 0, 2, 1 };
-    if (mode == 2) return { 3, 0 };
-    return { 0, 2, 3, 1 }; // 0 (no thinkingConfig) o minimal sono accettati subito da 3.x e 2.5
+    if (l.rfind("gemini-2.5", 0) == 0) return { 1, 0 };
+    if (Has(l, "3.5-flash-lite") || Has(l, "lite")) return { 2, 3, 0 }; // 3.5-flash-lite richiede thinkingLevel minimal/low
+    if (Has(l, "3.7")) return { 3, 0 }; // 3.7-flash rifiuta minimal
+    if (mode == 1) return { 2, 3, 0, 1 };
+    return { 2, 3, 0 };
 }
 static bool ThinkErr(const std::string& msg) {
     std::string l = Lower(msg);
@@ -504,7 +515,17 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
     if (hasAny({ "rallent", "ghiacc", "gelo", "congela" })) rules.push_back("RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"frost\" x=\"x\" y=\"y\" rad=\"1.2\" dur=\"4\"");
     if (hasAny({ "cura", "guari" })) rules.push_back("RULE: trig=EVERY act=HEAL int=\"3.0\" amt=\"12\"");
     if (hasAny({ "scatt", "dash" })) rules.push_back("RULE: trig=EVERY act=DASH int=\"2.6\" ang=\"angle\" spd=\"18\"");
-    if (hasAny({ "lame", "lama", "orbit" })) { style = hasAny({ "lame", "lama" }) ? "blade" : "orbit"; rules.push_back("RULE: trig=ON_START act=ADD_STAT str=\"blades\" amt=\"3\" once=\"1\""); }
+    if (hasAny({ "lame", "lama", "sega" })) { style = hasAny({ "sega" }) ? "saw" : "blade"; rules.push_back("RULE: trig=ON_START act=ORBIT_SAW cnt=\"3\" once=\"1\""); }
+    if (hasAny({ "meteor", "pioggia" })) rules.push_back("RULE: trig=EVERY act=METEOR int=\"3.2\" cnt=\"3\" amt=\"11\" rad=\"2.5\"");
+    if (hasAny({ "fulmin", "catena", "saetta" })) rules.push_back("RULE: trig=EVERY act=CHAIN_LIGHTNING int=\"2.8\" cnt=\"3\" amt=\"9\" dur=\"0.6\"");
+    if (hasAny({ "missil", "razz" })) rules.push_back("RULE: trig=EVERY act=HOMING_MISSILE int=\"2.2\" cnt=\"2\" amt=\"8\" spd=\"13\" rad=\"2.4\"");
+    if (hasAny({ "gigant", "coloss", "trasform" })) rules.push_back("RULE: trig=WHEN act=GIANT_MODE cond=\"hppct<65\" amt=\"6\" dur=\"5\" rad=\"1.5\" once=\"1\"");
+    if (hasAny({ "scambi", "swap" })) rules.push_back("RULE: trig=EVERY act=SWAP_POS int=\"4.5\"");
+    if (hasAny({ "confond", "confus" })) rules.push_back("RULE: trig=ON_HIT act=CONFUSE dur=\"2.5\"");
+    if (hasAny({ "magnet" })) rules.push_back("RULE: trig=EVERY act=MAGNET_FIELD int=\"3.0\" rad=\"5.0\" spd=\"18\"");
+    if (hasAny({ "specch", "copia" })) rules.push_back("RULE: trig=EVERY act=MIRROR_CLONE int=\"8.0\" cnt=\"1\" amt=\"40\"");
+    if (hasAny({ "purific", "pulis" })) rules.push_back("RULE: trig=EVERY act=CLEANSE_HEAL int=\"4.0\" amt=\"15\"");
+    if (hasAny({ "corona", "re " })) style = "crown"; else if (hasAny({ "corna", "demon" })) style = "horns"; else if (hasAny({ "scettro", "mag" })) style = "staff";
 
     if (rules.empty()) rules.push_back("RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"8\" cnt=\"2\" ang=\"angle\" spd=\"14\" rad=\"0.25\" bnc=\"1\"");
     while (rules.size() > 30) rules.pop_back();
@@ -524,12 +545,13 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
 }
 
 AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn>& history, const std::string& curScript) {
+    if (g_mode.load() == 2) return LocalAiGenerate(history, curScript);
     if (g_mode.load() == 3) {
         if (LocalLlmHasModelFile()) return LocalLlmGenerate(history, curScript);
         return LocalAiGenerate(history, curScript);
     }
     AiResult R; std::string key = SanitizeApiKey(apiKeyRaw);
-    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure passa a Modo: Locale in alto per creare gratis offline!)."; return R; }
+    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure seleziona Modo: Locale 0ms per creare subito offline!)."; return R; }
 
     std::vector<std::pair<bool, std::string>> turns;
     for (const auto& t : history) {
@@ -543,7 +565,17 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
 
     int mode = g_mode.load();
     std::vector<std::string> cands; bool discovered = false;
-    { std::string cached = AiGetModel(); cands.push_back(!cached.empty() ? cached : (mode == 0 ? "gemini-flash-lite-latest" : "gemini-flash-latest")); }
+    { std::string cached = AiGetModel(); if (!cached.empty()) cands.push_back(cached); }
+    if (mode == 0) {
+        cands.push_back("gemini-3.5-flash-lite");
+        cands.push_back("gemini-flash-lite-latest");
+        cands.push_back("gemini-3.8-flash");
+    } else {
+        cands.push_back("gemini-3.8-flash");
+        cands.push_back("gemini-3.7-flash");
+        cands.push_back("gemini-3.5-flash-lite");
+        cands.push_back("gemini-flash-latest");
+    }
     std::string lastErr = "nessun modello disponibile"; int attempts = 0;
     auto cancelled = [&]() { if (!g_cancel.load()) return false; R.cancelled = true; R.error = "Annullato"; return true; };
 
