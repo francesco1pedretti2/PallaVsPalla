@@ -17,13 +17,12 @@ std::deque<BallDef>& GetBallCatalog() {
     static std::deque<BallDef> db; static bool built = false;
     if (!built) {
         built = true;
-                auto addS = [&](const char* id, const char* nm, Rarity rar, Color col, int dmg, const char* desc, const char* style, int cm, const char* rules, float ls = 0.0f, int refl = 0) {
+        auto addS = [&](const char* id, const char* nm, Rarity rar, Color col, int dmg, const char* desc, const char* style, int cm, const char* rules, float ls = 0.0f, int refl = 0) {
             BallDef b; b.id=id; b.name=nm; b.rarity=rar; b.color=col; b.hp=100; b.dmg=dmg; b.desc=desc; b.visualStyle=style;
             b.contactMode=cm; b.lifesteal=ls; b.reflect=refl;
             if (rules && rules[0]) b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules;
             db.push_back(b);
         };
-        // 1. RARO
         addS("blade","Palla Lama",Rarity::Raro,{56,189,248,255},6,"Lame 3D orbitano attorno a te; nuove lame ogni 3.5s.","blade",1,
             "RULE: trig=ON_START act=ORBIT_SAW cnt=\"2\" once=\"1\"\nRULE: trig=EVERY act=ORBIT_SAW int=\"3.5\" cond=\"blades<8\" cnt=\"1\"\n");
         addS("vampire","Palla Vampiro",Rarity::Raro,{210,38,56,255},9,"Zanne assetate: ti curi del 55% del danno inflitto.","none",1,"",55.0f,0);
@@ -40,8 +39,7 @@ std::deque<BallDef>& GetBallCatalog() {
         addS("charge","Palla Carica",Rarity::Raro,{244,63,94,255},4,"Più aspetti tra i colpi, più il prossimo urto esplode!","none",1,
             "RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"1\" once=\"1\"\nRULE: trig=EVERY act=SET_VAR int=\"1.2\" cond=\"v0<5\" var=\"0\" amt=\"v0+1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0*3\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"1\"\n");
         addS("burst","Palla Scatto",Rarity::Raro,{251,146,60,255},9,"Scatta a doppia velocità potenziando l'urto.","none",1,
-            "RULE: trig=EVERY act=DASH int=\"2.8\" ang=\"atan2(vy,vx)\" spd=\"14.5\"\nRULE: trig=EVERY act=ADD_STAT int=\"2.8\" str=\"dmg\" amt=\"0\"\n");
-        // 2. SUPER RARO
+            "RULE: trig=EVERY act=DASH int=\"2.8\" ang=\"atan2(vy,vx)\" spd=\"14.5\"\n");
         addS("bow","Palla Arco",Rarity::SuperRaro,{163,230,53,255},7,"Scocca frecce veloci che rimbalzano sui muri.","none",2,
             "RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"8\" ang=\"angle\" spd=\"15\" rad=\"0.22\" bnc=\"2\"\n");
         addS("bigspike","Grandi Spuntoni",Rarity::SuperRaro,{148,163,184,255},7,"Ogni rimbalzo pianta grossi spuntoni lungo le pareti.","none",2,
@@ -60,7 +58,6 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=SPAWN_TURRET int=\"3.0\" amt=\"5\" dur=\"7\"\n");
         addS("slime","Palla Slime",Rarity::SuperRaro,{52,211,153,255},6,"Lascia slime rimbalzanti che rallentano i nemici.","none",2,
             "RULE: trig=EVERY act=HAZARD int=\"1.15\" str=\"slime\" x=\"x\" y=\"y\" rad=\"0.82\" dur=\"5.5\"\n");
-        // 3. EPICO
         addS("axe","Palla Ascia",Rarity::Epico,{249,115,22,255},8,"Ascia 3D rotante potente; gira 2x veloce sotto 50% HP!","axe",1,"");
         addS("thief","Palla Ladro",Rarity::Epico,{75,85,105,255},6,"Lancia pugnali mirati; raddoppia cadenza sotto 50% HP.","none",2,
             "RULE: trig=EVERY act=PROJ int=\"0.85\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\nRULE: trig=EVERY act=PROJ int=\"0.85\" cond=\"hppct<50\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\n");
@@ -77,7 +74,6 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=HAZARD int=\"2.0\" str=\"cactus\" x=\"x\" y=\"y\" amt=\"9\" rad=\"0.70\" dur=\"7.5\"\n",0.0f,3);
         addS("poisonspike","Spina Veleno",Rarity::Epico,{168,85,247,255},6,"Piazza spine velenose sui muri con danno nel tempo.","none",2,
             "RULE: trig=ON_WALL act=HAZARD str=\"pspike\" x=\"x\" y=\"y\" amt=\"6\" rad=\"0.80\" dur=\"8\"\n");
-        // 4. MITICO
         addS("icecone","Cono Ghiaccio",Rarity::Mitico,{96,165,250,255},8,"Sgancia bombe glaciali che esplodono in 6 schegge.","none",2,
             "RULE: trig=EVERY act=HAZARD int=\"1.8\" str=\"icebomb\" x=\"x\" y=\"y\" amt=\"17\" rad=\"0.60\" dur=\"1.2\"\n");
         addS("cannon","Palla Cannone",Rarity::Mitico,{71,85,105,255},7,"Sui muri piazza cannoni 3D automatici a palle pesanti.","cannon",2,
@@ -95,7 +91,6 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=ON_WALL act=HAZARD str=\"rail\" x=\"x\" y=\"y\" amt=\"7\" dur=\"3.2\"\n");
         addS("shackles","Palla Catene",Rarity::Mitico,{255,50,105,255},8,"Evoca trappole di catene che STORDISCONO e schiacciano!","shackles",2,
             "RULE: trig=EVERY act=HAZARD int=\"2.2\" str=\"shackle\" x=\"ex\" y=\"ey\" amt=\"14\" rad=\"1.05\" dur=\"4.5\"\n");
-        // 5. LEGGENDARIO
         addS("fibonacci","Palla Fibonacci",Rarity::Leggendario,{234,179,8,255},6,"Il danno scala con Fibonacci (3, 5, 8, 13, 21, 34...).","none",2,
             "RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"3\" once=\"1\"\nRULE: trig=ON_START act=SET_VAR var=\"1\" amt=\"5\" once=\"1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0\"\nRULE: trig=ON_HIT act=SET_VAR var=\"2\" amt=\"min(55,v0+v1)\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"v1\"\nRULE: trig=ON_HIT act=SET_VAR var=\"1\" amt=\"v2\"\n");
         addS("glass","Palla Vetro",Rarity::Leggendario,{125,211,252,255},7,"Scaglia schegge di vetro perforanti a distanza e all'urto.","none",2,
@@ -109,7 +104,6 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=PROJ int=\"1.15\" amt=\"14\" ang=\"angle\" spd=\"16.5\" rad=\"0.36\" str=\"hook\"\n");
         addS("hive","Palla Alveare",Rarity::Leggendario,{250,204,21,255},6,"Rilascia api velenose a ricerca automatica.","none",2,
             "RULE: trig=EVERY act=PROJ int=\"1.65\" amt=\"5\" ang=\"angle\" spd=\"9\" rad=\"0.22\" home=\"1\" str=\"poison\"\n");
-        // 6. ULTRA
         addS("verity","Palla Verità",Rarity::Ultra,{244,114,182,255},7,"Subendo danni ha il 45% di salire di Livello (+HP/+DMG).","none",1,
             "RULE: trig=ON_HURT cond=\"rand<0.45 && v0<6\" act=ADD_STAT str=\"maxhp\" amt=\"12\"\nRULE: trig=ON_HURT cond=\"v0<6\" act=ADD_STAT str=\"dmg\" amt=\"2\"\nRULE: trig=ON_HURT act=SET_VAR var=\"0\" amt=\"v0+1\"\n");
         addS("potion","Palla Pozione",Rarity::Ultra,{167,139,250,255},6,"Lancia pozioni di Veleno e Cura.","none",2,
@@ -120,7 +114,6 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=HAZARD int=\"2.8\" str=\"grave\" x=\"x\" y=\"y\" rad=\"0.68\" dur=\"7.5\"\n");
         addS("lightwing","Ali di Luce",Rarity::Ultra,{253,224,71,255},8,"Ali 3D angeliche: vola veloce e lancia ventagli di luce.","lightwing",2,
             "RULE: trig=EVERY act=PROJ int=\"1.25\" cnt=\"3\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.24\"\n");
-        // --- Palle originali scriptate ---
         auto addScript = [&](const char* id, const char* nm, Rarity rar, Color col, int hp, int dmg, const char* desc, const char* style, const char* rules) {
             BallDef b; b.id=id; b.name=nm; b.rarity=rar; b.color=col; b.hp=hp; b.dmg=dmg; b.desc=desc; b.visualStyle=style; b.contactMode=2; b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules; db.push_back(b);
         };
@@ -156,85 +149,37 @@ std::deque<BallDef>& GetBallCatalog() {
             "RULE: trig=EVERY act=PROJ int=\"4\" cnt=\"4\" amt=\"dmg\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\n"
             "RULE: trig=ON_HURT act=TELEPORT cond=\"rand<0.25\" x=\"rand(-5,5)\" y=\"rand(-5,5)\"\n");
         addScript("lifedrain","Rubavita",Rarity::Mitico,{239,68,68,255},111,7,"Ruba il 20% della vita attuale del nemico (min 7) e se la prende.","none",
-            "RULE: trig=EVERY act=STEAL_HP int=\"2.6\" amt=\"max(7,ehp*0.20)\"\n");        // Valori di bilanciamento (generati misurando le vittorie in simulazione: vedi tools/balance)
+            "RULE: trig=EVERY act=STEAL_HP int=\"2.6\" amt=\"max(7,ehp*0.20)\"\n");
+
         static const struct { const char* id; int hp; int dmg; float power; } kTuned[] = { {"",0,0,1.0f},
-            /*TUNED_BEGIN*/
-            {"blade",100,6,0.82f},
-            {"vampire",100,9,1.05f},
-            {"spider",100,9,1.65f},
-            {"mg",100,5,0.98f},
-            {"zone",100,9,1.76f},
-            {"electric",100,8,1.26f},
-            {"cell",100,7,1.38f},
-            {"charge",100,4,1.20f},
-            {"burst",100,9,1.50f},
-            {"bow",100,7,1.14f},
-            {"bigspike",100,7,1.21f},
-            {"electroking",100,7,0.96f},
-            {"hook",100,8,0.90f},
-            {"range",100,6,1.27f},
-            {"frost",100,8,1.55f},
-            {"acid",100,7,0.95f},
-            {"ray",100,6,1.15f},
-            {"slime",100,6,0.82f},
-            {"axe",100,8,1.18f},
-            {"thief",100,6,0.99f},
-            {"laser",100,5,0.62f},
-            {"dice",100,7,1.24f},
-            {"snake",100,10,1.40f},
-            {"bomb",100,12,1.88f},
-            {"shuriken",100,9,1.43f},
-            {"cactus",100,7,1.18f},
-            {"poisonspike",100,6,0.90f},
-            {"icecone",100,8,1.20f},
-            {"cannon",100,7,1.24f},
-            {"virus",100,7,0.85f},
-            {"apple",100,7,0.87f},
-            {"wdc",100,7,1.25f},
-            {"spear",100,9,1.19f},
-            {"reforge",100,8,1.00f},
-            {"conductor",100,8,0.96f},
-            {"shackles",100,8,0.75f},
-            {"fibonacci",100,6,0.79f},
-            {"glass",100,7,0.68f},
-            {"orbit",100,8,0.94f},
-            {"chess",100,11,1.45f},
-            {"beam",100,6,1.25f},
-            {"harpoon",100,7,0.75f},
-            {"hive",100,6,0.83f},
-            {"verity",100,7,1.01f},
-            {"potion",100,6,0.65f},
-            {"blackspider",100,8,1.45f},
-            {"grave",100,8,1.05f},
-            {"lightwing",100,8,1.05f},
-            {"mandy",100,5,0.68f},
-            {"meeple",100,6,0.65f},
-            {"finx",100,7,0.79f},
-            {"diamond",100,7,0.89f},
-            {"portal",100,8,0.88f},
-            {"lifedrain",100,6,0.66f}
-            /*TUNED_END*/
+            {"blade",100,6,0.82f}, {"vampire",100,9,1.05f}, {"spider",100,9,1.65f}, {"mg",100,5,0.98f},
+            {"zone",100,9,1.76f}, {"electric",100,8,1.26f}, {"cell",100,7,1.38f}, {"charge",100,4,1.20f},
+            {"burst",100,9,1.50f}, {"bow",100,7,1.14f}, {"bigspike",100,7,1.21f}, {"electroking",100,7,0.96f},
+            {"hook",100,8,0.90f}, {"range",100,6,1.27f}, {"frost",100,8,1.55f}, {"acid",100,7,0.95f},
+            {"ray",100,6,1.15f}, {"slime",100,6,0.82f}, {"axe",100,8,1.18f}, {"thief",100,6,0.99f},
+            {"laser",100,5,0.62f}, {"dice",100,7,1.24f}, {"snake",100,10,1.40f}, {"bomb",100,12,1.88f},
+            {"shuriken",100,9,1.43f}, {"cactus",100,7,1.18f}, {"poisonspike",100,6,0.90f}, {"icecone",100,8,1.20f},
+            {"cannon",100,7,1.24f}, {"virus",100,7,0.85f}, {"apple",100,7,0.87f}, {"wdc",100,7,1.25f},
+            {"spear",100,9,1.19f}, {"reforge",100,8,1.00f}, {"conductor",100,8,0.96f}, {"shackles",100,8,0.75f},
+            {"fibonacci",100,6,0.79f}, {"glass",100,7,0.68f}, {"orbit",100,8,0.94f}, {"chess",100,11,1.45f},
+            {"beam",100,6,1.25f}, {"harpoon",100,7,0.75f}, {"hive",100,6,0.83f}, {"verity",100,7,1.01f},
+            {"potion",100,6,0.65f}, {"blackspider",100,8,1.45f}, {"grave",100,8,1.05f}, {"lightwing",100,8,1.05f},
+            {"mandy",100,5,0.68f}, {"meeple",100,6,0.65f}, {"finx",100,7,0.79f}, {"diamond",100,7,0.89f},
+            {"portal",100,8,0.88f}, {"lifedrain",100,6,0.66f}
         };
         for (const auto& t : kTuned) for (auto& b : db) if (b.id == t.id) { b.hp = t.hp; b.dmg = t.dmg; b.power = t.power; }
-        for (auto& b : db) b.hp = 100;   // tutte le palle hanno 100 HP fissi
+        for (auto& b : db) b.hp = 100;
     }
     return db;
 }
 
 const BallDef* FindBallById(const std::string& id) { for (const auto& b : GetBallCatalog()) if (b.id == id) return &b; return &GetBallCatalog()[0]; }
 static float RandF(float a, float b) { return a + ((float)rand() / (float)RAND_MAX) * (b - a); }
-[[maybe_unused]] static Color Shade(Color c, float f) { auto cl=[](float v)->unsigned char{return(unsigned char)(v<0?0:(v>255?255:v));}; return {cl(c.r*f),cl(c.g*f),cl(c.b*f),c.a}; }
 static float PtSegDist(Vector2 p, Vector2 a, Vector2 b) {
     float dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy; if (l2<=0.0001f) return hypotf(p.x-a.x,p.y-a.y);
     float t=std::max(0.0f,std::min(1.0f,((p.x-a.x)*dx+(p.y-a.y)*dy)/l2));
     return hypotf(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
 }
-
-
-// ---------------------------------------------------------------------------
-//  Fisica: velocita' COSTANTE. Una palla corre sempre alla sua velocita' base (stat * 9,5); solo gli effetti la cambiano
-//  (rallentamento, scatti, stat velocita'). Urti, rimbalzi e spinte cambiano la DIREZIONE, mai la velocita'.
-// ---------------------------------------------------------------------------
 static float BaseSpeed(const Fighter& f) { return (f.isMinion ? 10.5f : 9.5f) * f.speedMult; }
 static void NormalizeVel(Fighter& f) {
     float base = BaseSpeed(f), s = hypotf(f.vel.x, f.vel.y);
@@ -243,15 +188,16 @@ static void NormalizeVel(Fighter& f) {
     if (s < 0.001f) { float a = RandF(0.0f, 2.0f * PI); f.vel = { cosf(a) * target, sinf(a) * target }; }
     else { f.vel.x *= target / s; f.vel.y *= target / s; }
 }
-// Niente danno da tocco per le palle con abilita' speciali o che sparano (le 31 misurate in simulazione) e per qualunque palla con regole di abilita'.
 static bool NoContactBall(const BallDef& d) {
     if (d.contactMode == 1) return false;
     if (d.contactMode == 2) return true;
     if (d.isCustom) return d.dmg <= 0;
     if (!d.scriptRules.empty()) return true;
-    static const std::set<std::string> k = { "spider","mg","bow","bigspike","electroking","hook","range","frost","acid","ray","slime","thief","laser","dice","bomb","shuriken","cactus","poisonspike",
-        "icecone","cannon","apple","wdc","conductor","glass","beam","harpoon","hive","potion","blackspider","grave","lightwing","zone","shackles" };
-    return k.count(d.ability()) > 0;
+    return false;
+}
+static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
+    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
+    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
 }
 
 Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int team, float x, float y, float ang, bool minion) {
@@ -260,8 +206,7 @@ Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int te
     float spd=(minion?10.5f:9.5f)*f.speedMult; f.vel={cosf(ang)*spd,sinf(ang)*spd}; f.r=minion?0.58f:def->baseRadius;
     int baseHp=fused?std::max(def->hp,fused->hp):def->hp; if (minion) baseHp=28;
     f.maxHp=(int)(baseHp*((ranked&&team==1)?1.12f:1.0f)); f.hp=f.maxHp;
-    f.blades=0;
-    f.timerA=RandF(0,0.35f); f.timerB=RandF(0,0.35f); f.look=ang;
+    f.blades=0; f.timerA=RandF(0,0.35f); f.timerB=RandF(0,0.35f); f.look=ang;
     f.regen=def->regen+(fused?fused->regen:0.0f); f.shield=def->shield+(fused?fused->shield:0); f.customReflect=def->reflect+(fused?fused->reflect:0);
     f.runtimeRules=def->scriptRules;
     if (fused) f.runtimeRules.insert(f.runtimeRules.end(), fused->scriptRules.begin(), fused->scriptRules.end());
@@ -270,9 +215,9 @@ Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int te
 }
 
 void ArenaMatch::Init(const std::vector<std::pair<const BallDef*, const BallDef*>>& allies, const std::vector<std::pair<const BallDef*, const BallDef*>>& enemies, bool isDemo, bool isRanked, float allyAimAng, int allyUpgHp, int allyUpgDmg, float allyUpgSpd, float allyRegen) {
-    bounds={-7.0f,-7.0f,14.0f,14.0f}; demo=isDemo; ranked=isRanked; time=0; hitstop=0; shake=0; suddenDeath=false; ended=false; training=false; timeMul=1.0f; dmgMul=1.0f; winnerTeam=-1;
+    bounds={-7.0f,-7.0f,14.0f,14.0f}; demo=isDemo; ranked=isRanked; time=0; hitstop=0; shake=0; suddenDeath=false; ended=false; training=false; timeMul=1.0f; dmgMul=1.0f; winnerTeam=-1; vmDepth=0;
     for (float& wf : wallFlash) wf=0;
-    fighters.clear(); fighters.reserve(64); /* niente riallocazioni: i Fighter& restano validi quando nascono minion o cellule */ projectiles.clear(); hazards.clear(); lasers.clear(); contBeams.clear();
+    fighters.clear(); fighters.reserve(64); projectiles.clear(); hazards.clear(); lasers.clear(); contBeams.clear();
     blackHoles.clear(); tempWalls.clear(); timeFields.clear(); gravFields.clear();
     particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear();
     for (size_t i=0;i<allies.size();i++) {
@@ -326,7 +271,7 @@ std::vector<Vector2> ArenaMatch::ComputeBounceRay(Vector2 start, float angle, in
     std::vector<Vector2> pts; pts.push_back(start);
     Vector2 cur=start, dir={cosf(angle),sinf(angle)};
     float minX=bounds.x+0.05f, maxX=bounds.x+bounds.width-0.05f, minY=bounds.y+0.05f, maxY=bounds.y+bounds.height-0.05f;
-    for (int b=0;b<=std::min(6,std::max(0,bounces));b++) {
+    for (int b=0;b<=std::min(12,std::max(0,bounces));b++) {
         float bestT=1e9f; bool hitX=false;
         if (fabsf(dir.x)>0.0001f) { float tx=((dir.x>0?maxX:minX)-cur.x)/dir.x; if (tx>0.02f&&tx<bestT) { bestT=tx; hitX=true; } }
         if (fabsf(dir.y)>0.0001f) { float ty=((dir.y>0?maxY:minY)-cur.y)/dir.y; if (ty>0.02f&&ty<bestT) { bestT=ty; hitX=false; } }
@@ -339,7 +284,7 @@ std::vector<Vector2> ArenaMatch::ComputeBounceRay(Vector2 start, float angle, in
 
 void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* label, bool heavy, bool ignoreShield, const GameAudio* audio, bool soundOn) {
     auto& target=fighters[targetIdx]; if (target.hp<=0||ended) return;
-    if (attackerIdx>=0 && attackerIdx<(int)fighters.size() && fighters[attackerIdx].def->isDummy) return;   // il sacco non ferisce
+    if (attackerIdx>=0 && attackerIdx<(int)fighters.size() && fighters[attackerIdx].def->isDummy) return;
     float pw=1.0f; if (attackerIdx>=0&&attackerIdx<(int)fighters.size()) { const auto& at=fighters[attackerIdx]; pw=at.def->power; if (at.fusedDef) pw=(pw+at.fusedDef->power)*0.5f; }
     int dmg=std::max(1,(int)roundf(amount*pw*(suddenDeath?1.5f:1.0f)*dmgMul));
     if (!ignoreShield && target.shield>0) {
@@ -356,16 +301,6 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
         fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-target.customReflect);
         std::snprintf(buf,32,"-%d RIFL!",target.customReflect); AddText(fighters[attackerIdx].pos,buf,{250,204,21,255});
     }
-    if ((target.def->ability()=="verity"||(target.fusedDef&&target.fusedDef->ability()=="verity"))&&target.hp>0&&target.verityLvl<6&&(rand()%100)<45) {
-        target.verityLvl++; target.maxHp+=12; target.hp=std::min(target.maxHp,target.hp+12); target.bonusDmg+=2; AddText(target.pos,"VERITY LV+!",{244,114,182,255});
-    }
-    if ((target.def->ability()=="cactus"||(target.fusedDef&&target.fusedDef->ability()=="cactus"))&&attackerIdx>=0&&attackerIdx!=targetIdx&&fighters[attackerIdx].hp>0) {
-        fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-3); AddText(fighters[attackerIdx].pos,"-3 Spine",{163,230,53,255});
-    }
-    if (attackerIdx>=0&&(fighters[attackerIdx].def->ability()=="vampire"||(fighters[attackerIdx].fusedDef&&fighters[attackerIdx].fusedDef->ability()=="vampire"))&&fighters[attackerIdx].hp>0) {
-        int heal=std::max(1,(int)roundf(dmg*0.55f)); fighters[attackerIdx].hp=std::min(fighters[attackerIdx].maxHp,fighters[attackerIdx].hp+heal);
-        std::snprintf(buf,32,"+%d",heal); AddText(fighters[attackerIdx].pos,buf,{46,229,121,255});
-    }
     if (attackerIdx>=0 && attackerIdx!=targetIdx && attackerIdx<(int)fighters.size() && fighters[attackerIdx].hp>0) {
         auto& at=fighters[attackerIdx]; float ls=at.def->lifesteal+(at.fusedDef?at.fusedDef->lifesteal:0.0f);
         if (ls>0.0f && at.hp<at.maxHp) { int heal=std::max(1,(int)roundf(dmg*ls/100.0f)); at.hp=std::min(at.maxHp,at.hp+heal); std::snprintf(buf,32,"+%d",heal); AddText(at.pos,buf,{46,229,121,255}); }
@@ -375,16 +310,6 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
         if (!demo) { shake=0.36f; Audio_Play(audio,SFX_KO,soundOn); }
         if (attackerIdx>=0&&attackerIdx<(int)fighters.size()&&fighters[attackerIdx].hp>0) TriggerVmEvent(attackerIdx,VmTrig::ON_KILL,targetIdx,audio,soundOn);
     }
-}
-
-static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
-    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
-    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
-}
-
-static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
-    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
-    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
 }
 
 void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const GameAudio* audio, bool soundOn) {
@@ -409,9 +334,9 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
                 if (r.strArg=="hp") f.hp=std::max(1,std::min(f.maxHp,f.hp+v));
                 else if (r.strArg=="maxhp") { f.maxHp=std::max(1,f.maxHp+v); f.hp=std::min(f.maxHp,std::max(1,f.hp+v)); }
                 else if (r.strArg=="dmg") f.bonusDmg+=v;
-                else if (r.strArg=="speed") { f.speedMult=std::max(0.3f,std::min(3.5f,f.speedMult+amt)); f.vel.x*=1.0f+amt; f.vel.y*=1.0f+amt; }
-                else if (r.strArg=="r") f.r=std::max(0.5f,std::min(2.4f,f.r+amt));
-                else if (r.strArg=="blades") f.blades=std::min(14,std::max(0,f.blades+v));
+                else if (r.strArg=="speed") { f.speedMult=std::max(0.2f,std::min(5.0f,f.speedMult+amt)); f.vel.x*=1.0f+amt; f.vel.y*=1.0f+amt; }
+                else if (r.strArg=="r") f.r=std::max(0.3f,std::min(3.5f,f.r+amt));
+                else if (r.strArg=="blades") f.blades=std::min(16,std::max(0,f.blades+v));
                 else if (r.strArg=="shield") f.shield=std::max(0,f.shield+v);
                 else if (r.strArg=="regen") f.regen+=amt;
                 else if (r.strArg=="reflect") f.customReflect=std::max(0,f.customReflect+v);
@@ -455,7 +380,7 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
             case VmAct::POISON: if (tIdx>=0) { fighters[tIdx].poison=std::max(fighters[tIdx].poison,std::max(0.5f,dur)); fighters[tIdx].poisonDps=std::max(1.0f,amt); } break;
             case VmAct::FREEZE_PROJ: { for (int i=(int)projectiles.size()-1;i>=0;i--) if (projectiles[i].team!=f.team) { SpawnParticles(projectiles[i].pos,WHITE,4,3); projectiles.erase(projectiles.begin()+i); } AddText(f.pos,"PROIETTILI DISTRUTTI!",{125,211,252,255}); break; }
             case VmAct::EXPLODE: case VmAct::SHOCKWAVE: {
-                float er=std::max(1.5f,rad); int ed=std::max(1,(int)roundf(amt)); shockwaves.push_back({f.pos,f.r,er,f.def->color,0.4f,0.4f}); SpawnParticles(f.pos,f.def->color,18,7);
+                float er=std::max(1.2f,rad); int ed=std::max(1,(int)roundf(amt)); shockwaves.push_back({f.pos,f.r,er,f.def->color,0.4f,0.4f}); SpawnParticles(f.pos,f.def->color,18,7);
                 for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<er) Damage(j,ed,idx,nullptr,r.act==VmAct::EXPLODE,r.ignoreShield,audio,soundOn);
                 if (!demo&&r.act==VmAct::EXPLODE) Audio_Play(audio,SFX_BOOM,soundOn); break;
             }
@@ -463,7 +388,7 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
                 int mc=0; for (const auto& ft:fighters) if (ft.team==f.team&&ft.hp>0) mc++;
                 for (int k=0;k<std::min(8,cnt)&&mc<20;k++,mc++) { Fighter m=MakeFighter(f.def,nullptr,f.team,f.pos.x+RandF(-0.8f,0.8f),f.pos.y+RandF(-0.8f,0.8f),RandF(0,2*PI),true); if (amt>=10) { m.maxHp=(int)amt; m.hp=m.maxHp; } if (r.strArg!="1") m.runtimeRules.clear(); fighters.push_back(m); } break;
             }
-            case VmAct::SPAWN_TURRET: if (hazards.size()<64) hazards.push_back({HazardType::TURRET,f.team,idx,f.pos,{0,0},0,0,0.65f,std::max(4,(int)amt),std::max(1.0f,dur),0.2f}); break;
+            case VmAct::SPAWN_TURRET: if (hazards.size()<64) { CapTeamHazard(hazards,f.team,HazardType::TURRET,3); hazards.push_back({HazardType::TURRET,f.team,idx,f.pos,{0,0},0,0,0.65f,std::max(4,(int)amt),std::max(1.0f,dur),0.2f}); } break;
             case VmAct::HAZARD: {
                 HazardType ht=HazardType::WEB; int val=(int)amt; float hw=0,hh=0; Vector2 hv{0,0};
                 float hx=px, hy=py;
@@ -553,7 +478,7 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
             case VmAct::SWAP_POS: if (tIdx>=0) {
                 Vector2 tmp=f.pos; f.pos=fighters[tIdx].pos; fighters[tIdx].pos=tmp;
                 shockwaves.push_back({f.pos,0.4f,2.8f,f.def->color,0.35f,0.35f}); shockwaves.push_back({fighters[tIdx].pos,0.4f,2.8f,fighters[tIdx].def->color,0.35f,0.35f});
-                AddText(f.pos,"SCAMBIO!",{250,204,21,255}); break;
+                AddText(f.pos,"SCAMBIO!",{250,204,21,255});
             } break;
             case VmAct::GIANT_MODE: if (f.giantTimer<=0.0f) {
                 float sc=std::max(1.2f,std::min(2.2f,rad>1.0f?rad:1.5f)); int db=(int)roundf(amt);
@@ -597,21 +522,14 @@ void ArenaMatch::TriggerVmEvent(int idx, VmTrig trig, int otherIdx, const GameAu
     }
 }
 
-static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
-    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
-    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
-}
 void ArenaMatch::RunWallAbility(int idx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
-    (void)idx; (void)bdef; (void)audio; (void)soundOn; // ora tutte le abilita' sui muri sono regole visibili in scriptRules!
+    (void)idx; (void)bdef; (void)audio; (void)soundOn;
 }
 
 void ArenaMatch::OnWallBounce(int idx, const GameAudio* audio, bool soundOn) {
     if (!demo) Audio_Play(audio,SFX_BOUNCE,soundOn);
     fighters[idx].bounceCount++;
     TriggerVmEvent(idx, VmTrig::ON_WALL, -1, audio, soundOn);
-    RunWallAbility(idx,fighters[idx].def,audio,soundOn);
-    if (fighters[idx].fusedDef) RunWallAbility(idx,fighters[idx].fusedDef,audio,soundOn);
-    if (fighters[idx].stolenDef) RunWallAbility(idx,fighters[idx].stolenDef,audio,soundOn);
 }
 
 void ArenaMatch::CheckOrbitHits(int idx, float dist, int dmg, int count, int slotBase, const GameAudio* audio, bool soundOn) {
@@ -661,7 +579,7 @@ void ArenaMatch::BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire,
         f.brawlAttackCd = 0.52f;
         int dmg = std::max(6, f.def->dmg + f.bonusDmg);
         projectiles.push_back({ f.team, idx, { f.pos.x + cosf(aimAng) * (f.r + 0.3f), f.pos.y + sinf(aimAng) * (f.r + 0.3f) },
-            { cosf(aimAng) * 15.5f, sinf(aimAng) * 15.5f }, dmg, f.def->color, 0.30f, 0, 2.2f, false, false, false, false, false, {} });
+            { cosf(aimAng) * 15.5f, sinf(aimAng) * 15.5f }, dmg, f.def->color, 0.30f, 0, 2.2f, false, false, false, false, false, false, 2.0f, {} });
         if (!demo) Audio_Play(audio, SFX_SHOOT, soundOn);
     }
 }
@@ -676,7 +594,7 @@ void ArenaMatch::UpdateFx(float dt) {
 void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     if (ended) return; if (hitstop>0) { hitstop-=dt; return; }
     dt*=timeMul; time+=dt; if (time>35&&!suddenDeath&&!demo&&!training) suddenDeath=true;
-    if (!demo&&!training&&!ended&&time>90.0f) {   // tetto di 90 s: vince chi ha piu' vita percentuale (evita stalli con rigenerazione/furto di vita estremi)
+    if (!demo&&!training&&!ended&&time>90.0f) {
         float a=0, e=0; for (const auto& f:fighters) if (f.hp>0) { (f.team==0?a:e)+=(float)f.hp/(float)std::max(1,f.maxHp); }
         winnerTeam=(a>=e)?0:1; ended=true; return;
     }
@@ -697,7 +615,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             const ScriptRule r=f.runtimeRules[ri];
             if (r.trig==VmTrig::ON_FRAME) ExecuteVmRule((int)idx,r,-1,audio,soundOn);
             else if (r.trig==VmTrig::EVERY&&ri<f.ruleTimers.size()) {
-                f.ruleTimers[ri]+=fdt; float iv=std::max(0.15f,EvalExpr(r.interval,MakeCtx((int)idx,-1)));
+                f.ruleTimers[ri]+=fdt; float iv=std::max(0.05f,EvalExpr(r.interval,MakeCtx((int)idx,-1)));
                 if (f.ruleTimers[ri]>=iv) { f.ruleTimers[ri]=0; ExecuteVmRule((int)idx,r,-1,audio,soundOn); }
             } else if (r.trig==VmTrig::WHEN&&ri<f.rulePrevWhen.size()) {
                 bool now=(EvalExpr(r.cond,MakeCtx((int)idx,-1))!=0.0f);
@@ -734,7 +652,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             if (!f.brawler) { f.sqX=0.84f; f.sqY=1.18f; float ang=atan2f(f.vel.y,f.vel.x)+RandF(-0.14f,0.14f); float spd=BaseSpeed(f)*(f.dashBoost>0?f.boostMul:1.0f); f.vel={cosf(ang)*spd,sinf(ang)*spd}; OnWallBounce((int)idx,audio,soundOn); }
             else if (f.wallBounceCd<=0.0f) { f.wallBounceCd=0.65f; OnWallBounce((int)idx,audio,soundOn); }
         }
-        f.angle+=fdt*((f.def->ability()=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
+        f.angle+=fdt*((f.def->visualStyle=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
         RunTickAbility((int)idx,f.def,f.timerA,fdt,tIdx,audio,soundOn);
         if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn);
     }
@@ -795,7 +713,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         if ((h.type==HazardType::TURRET||h.type==HazardType::CANNON||h.type==HazardType::GRAVE_STONE)&&h.tick<=0) {
             h.tick=(h.type==HazardType::TURRET)?0.75f:((h.type==HazardType::CANNON)?1.1f:1.4f);
             int best=-1; float bd=1e9f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0) { float d=hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y); if (d<bd) { bd=d; best=j; } }
-            if (best>=0) { float a=atan2f(fighters[best].pos.y-h.pos.y,fighters[best].pos.x-h.pos.x), sp=(h.type==HazardType::TURRET)?14.0f:((h.type==HazardType::CANNON)?11.0f:8.0f); projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*sp,sinf(a)*sp},h.val>0?h.val:(h.type==HazardType::CANNON?8:5),h.type==HazardType::TURRET?Color{248,113,113,255}:Color{200,220,255,255},h.type==HazardType::CANNON?0.32f:0.20f,0,2.5f,h.type==HazardType::GRAVE_STONE,false,false,false,false,{}}); }
+            if (best>=0) { float a=atan2f(fighters[best].pos.y-h.pos.y,fighters[best].pos.x-h.pos.x), sp=(h.type==HazardType::TURRET)?14.0f:((h.type==HazardType::CANNON)?11.0f:8.0f); projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*sp,sinf(a)*sp},h.val>0?h.val:(h.type==HazardType::CANNON?8:5),h.type==HazardType::TURRET?Color{248,113,113,255}:Color{200,220,255,255},h.type==HazardType::CANNON?0.32f:0.20f,0,2.5f,h.type==HazardType::GRAVE_STONE,false,false,false,false,false,2.0f,{}}); }
         }
         if (h.type==HazardType::BOMB) {
             bool prox=false; if (h.life<0.95f) for (const auto& ft:fighters) if (ft.team!=h.team&&ft.hp>0&&hypotf(ft.pos.x-h.pos.x,ft.pos.y-h.pos.y)<2.2f) { prox=true; break; }
@@ -803,7 +721,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
                 Color bc=(h.val==1)?Color{96,165,250,255}:Color{255,145,45,255}; SpawnParticles(h.pos,bc,24,7.0f); shockwaves.push_back({h.pos,0.5f,3.4f,bc,0.35f,0.35f});
                 if (!demo) { Audio_Play(audio,SFX_BOOM,soundOn); shake=0.25f; }
                 for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y)<3.4f) { Damage(j,17,h.ownerIdx,nullptr,true,false,audio,soundOn); if (h.val==1) fighters[j].slow=1.2f; }
-                if (h.val==1) for (int k=0;k<6;k++) { float a=k*PI/3; projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*11.5f,sinf(a)*11.5f},6,{147,197,253,255},0.24f,0,0.9f,false,false,false,false,false,{}}); }
+                if (h.val==1) for (int k=0;k<6;k++) { float a=k*PI/3; projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*11.5f,sinf(a)*11.5f},6,{147,197,253,255},0.24f,0,0.9f,false,false,false,false,false,false,2.0f,{}}); }
                 hazards.erase(hazards.begin()+i); continue;
             }
         }
@@ -811,15 +729,15 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             auto& o=fighters[j]; if (o.hp<=0) continue;
             if (h.type==HazardType::POTION_HEAL&&o.team==h.team&&hypotf(o.pos.x-h.pos.x,o.pos.y-h.pos.y)<h.r+o.r) { if (h.tick<=0) { h.tick=0.5f; o.hp=std::min(o.maxHp,o.hp+5); } continue; }
             if (o.team==h.team) continue;
-            if (h.type==HazardType::RAIL) { if (fabsf(o.pos.x-h.pos.x)<h.w*0.5f+o.r&&fabsf(o.pos.y-h.pos.y)<h.h*0.5f+o.r&&h.tick<=0) { h.tick=0.55f; Damage(j,7,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
+            if (h.type==HazardType::RAIL) { if (fabsf(o.pos.x-h.pos.x)<h.w*0.5f+o.r&&fabsf(o.pos.y-h.pos.y)<h.h*0.5f+o.r&&h.tick<=0) { h.tick=0.55f; Damage(j,h.val>0?h.val:7,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
             else if (hypotf(o.pos.x-h.pos.x,o.pos.y-h.pos.y)<h.r+o.r) {
                 if (h.type==HazardType::WEB||h.type==HazardType::DARK_WEB) { o.slow=0.8f; if (h.tick<=0) { h.tick=0.55f; Damage(j,h.type==HazardType::DARK_WEB?7:6,h.ownerIdx,nullptr,false,false,audio,soundOn); if (h.type==HazardType::DARK_WEB&&h.ownerIdx>=0&&fighters[h.ownerIdx].hp>0) fighters[h.ownerIdx].hp=std::min(fighters[h.ownerIdx].maxHp,fighters[h.ownerIdx].hp+3); } }
                 else if (h.type==HazardType::FROST||h.type==HazardType::SLIME_BLOB) { o.slow=0.9f; if (h.tick<=0) { h.tick=0.5f; Damage(j,h.type==HazardType::SLIME_BLOB?8:4,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
                 else if (h.type==HazardType::ACID||h.type==HazardType::POTION_POISON) { if (h.tick<=0) { h.tick=0.45f; Damage(j,h.type==HazardType::POTION_POISON?7:5,h.ownerIdx,nullptr,false,false,audio,soundOn); } }
                 else if (h.type==HazardType::DICE||h.type==HazardType::WDC_CELL) { char b[24]; int d=(int)roundf(h.val*(h.type==HazardType::DICE?2.8f:2.2f)); std::snprintf(b,24,"-%d #%d",d,h.val); Damage(j,d,h.ownerIdx,b,h.val>=6,false,audio,soundOn); h.life=0; break; }
                 else if (h.type==HazardType::CACTUS||h.type==HazardType::SPIKE) { Damage(j,h.val>0?h.val:9,h.ownerIdx,nullptr,false,false,audio,soundOn); h.life=0; break; }
-                else if (h.type==HazardType::POISON_SPIKE) { o.poison=std::max(o.poison,4.0f); Damage(j,6,h.ownerIdx,"VELENO!",false,false,audio,soundOn); h.life=0; break; }
-                else if (h.type==HazardType::SHACKLE) { o.stun=0.80f; Damage(j,14,h.ownerIdx,"STORDITO!",true,false,audio,soundOn); h.life=0; break; }
+                else if (h.type==HazardType::POISON_SPIKE) { o.poison=std::max(o.poison,4.0f); Damage(j,h.val>0?h.val:6,h.ownerIdx,"VELENO!",false,false,audio,soundOn); h.life=0; break; }
+                else if (h.type==HazardType::SHACKLE) { o.stun=0.80f; Damage(j,h.val>0?h.val:14,h.ownerIdx,"STORDITO!",true,false,audio,soundOn); h.life=0; break; }
             }
         }
         if (h.life<=0) hazards.erase(hazards.begin()+i);
@@ -831,11 +749,10 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         if (l.life<=0) lasers.erase(lasers.begin()+i);
     }
     UpdateFx(dt);
-    for (auto& f:fighters) if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }   // anche dopo urti, onde, buchi neri...
+    for (auto& f:fighters) if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }
     bool aa=false, ea=false; for (const auto& f:fighters) if (f.hp>0) { if (f.team==0) aa=true; else ea=true; }
     if (!aa||!ea) {
         if (demo) { const auto& db=GetBallCatalog(); int a=rand()%db.size(); while (db[a].deleted) a=(a+1)%db.size(); int b=(a+1+rand()%(db.size()-1))%db.size(); while (db[b].deleted||b==a) b=(b+1)%db.size(); Init({{&db[a],nullptr}},{{&db[b],nullptr}},true,false,0.3f,0,0,1,0); }
         else { ended=true; winnerTeam=aa?0:1; }
     }
 }
-

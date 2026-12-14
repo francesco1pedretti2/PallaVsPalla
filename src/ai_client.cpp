@@ -121,7 +121,7 @@ std::string SanitizeApiKey(const std::string& raw) {
 struct HttpResp { int status = 0; std::string body, err; };
 static const char* kHost = "generativelanguage.googleapis.com";
 static std::atomic<bool> g_cancel{false};
-static std::atomic<int> g_mode{1}; // 0 Turbo, 1 Veloce, 2 Accurata, 3 Locale (Offline)
+static std::atomic<int> g_mode{1}; // 0=Gemini Lite, 1=Gemini Flash, 2=Locale 0ms, 3=Qwen 0.5B
 
 #ifdef _WIN32
 static HINTERNET WinSession() {
@@ -225,7 +225,7 @@ std::string AiStreamPartial() { return (g_mode.load() == 3) ? LocalLlmStreamPart
 void AiCancel() { g_cancel.store(true); LocalLlmCancel(); }
 void AiBeginRequest() { g_cancel.store(false); }
 void AiForgetModel();
-void AiSetMode(int m) { m = m < 0 ? 0 : (m > 3 ? 3 : m); int prev = g_mode.exchange(m); if (prev != m && m < 3) AiForgetModel(); }
+void AiSetMode(int m) { m = m < 0 ? 0 : (m > 3 ? 3 : m); int prev = g_mode.exchange(m); if (prev != m && m < 2) AiForgetModel(); }
 int AiGetMode() { return g_mode.load(); }
 
 static std::string g_model;
@@ -260,11 +260,10 @@ static std::vector<std::string> RankModels(const JV& root, int mode) {
         double ver = 0; if (low.size() > 7 && std::isdigit((unsigned char)low[7])) ver = std::atof(low.c_str() + 7);
         double base = alias ? (lite ? 35.0 : 1000.0) : (lite ? (preview ? 20.0 : 40.0) : (preview ? 60.0 : 100.0));
         double score = base + ver * 10.0; if (mode == 0 && lite) score += 1100.0;
-        if (!alias && low.size() > 4 && std::isdigit((unsigned char)low[low.size() - 1]) && std::isdigit((unsigned char)low[low.size() - 2])) score -= 3.0;
         list.push_back({ name, score });
     }
     std::sort(list.begin(), list.end(), [](const C& a, const C& b) { return a.score > b.score; });
-    std::vector<std::string> out; for (const auto& c : list) { if (out.size() >= 5) break; out.push_back(c.name); }
+    std::vector<std::string> out; for (const auto& c : list) { if (out.size() >= 6) break; out.push_back(c.name); }
     return out;
 }
 
@@ -273,8 +272,8 @@ static std::string NetErrText(const std::string& err) {
     if (Has(l, "unknownhost") || Has(l, "unable to resolve") || Has(l, "nodename") || Has(l, "12007")) head = "Impossibile risolvere il server Gemini (DNS)";
     else if (Has(l, "timeout") || Has(l, "timed out") || Has(l, "12002")) head = "Gemini non ha risposto in tempo (timeout)";
     else if (Has(l, "ssl") || Has(l, "certificate") || Has(l, "handshake") || Has(l, "trust")) head = "Errore certificato/TLS (verifica data e ora)";
-    else if (Has(l, "reset") || Has(l, "broken pipe") || Has(l, "eof") || Has(l, "closed")) head = "Connessione interrotta dal server o dalla rete";
-    return head + " [" + err.substr(0, 110) + "]. Puoi passare a Modo: Locale (Offline) per creare subito senza internet!";
+    else if (Has(l, "reset") || Has(l, "broken pipe") || Has(l, "eof") || Has(l, "closed")) head = "Connessione interrotta dalla rete";
+    return head + " [" + err.substr(0, 110) + "]. Passa a 'Modo: Locale 0ms' in alto per creare subito offline!";
 }
 
 static std::string AuthMessage(int status, const std::string& msg) {
@@ -287,50 +286,39 @@ static bool DiscoverModels(const std::string& key, AiResult& R, std::vector<std:
     HttpResp h = HttpCallPlat("GET", "/v1beta/models?pageSize=100", key, "");
     R.status = h.status;
     if (h.status == 0) { R.error = NetErrText(h.err); return false; }
-    if (h.status == 200) {
-        JV root; if (ParseJson(h.body, root)) out = RankModels(root, g_mode.load());
-        return true;
-    }
+    if (h.status == 200) { JV root; if (ParseJson(h.body, root)) out = RankModels(root, g_mode.load()); return true; }
     std::string msg = ErrMsg(h.body);
     if (h.status == 400 || h.status == 401 || h.status == 403) { R.keyProblem = true; R.error = AuthMessage(h.status, msg); return false; }
     R.error = "Errore Gemini (HTTP " + std::to_string(h.status) + "): " + msg; return false;
 }
 
-static const char* kPromptA = R"PROMPT(Sei l'AI Creator di "Palla VS Palla 3D": arena 14x14 (x,y da -7 a +7), battaglie tra palline 3D.
+static const char* kPromptA = R"PROMPT(Sei l'AI Creator di "Palla VS Palla 3D": arena 14x14 (x,y da -7 a +7).
 Rispondi SOLO con queste righe pure (niente markdown, niente ```):
 CHAT: <1 frase in italiano>
-NAME: <nome max 22 char>
+NAME: <nome max 24 char>
 RARITY: <RARO|SUPER RARO|EPICO|MITICO|LEGGENDARIO|ULTRA>
-HP: 100
-DMG: <0..200>
-SPEED: <0.3..3.0>
-SIZE: <0.6..2.0>
-REGEN: <0..100>
-SHIELD: <0..2000>
-REFLECT: <0..200>
-LIFESTEAL: <0..100>
+HP: <50..2000>
+DMG: <0..500>
+SPEED: <0.2..5.0>
+SIZE: <0.3..3.5>
+REGEN: <0..200>
+SHIELD: <0..5000>
+REFLECT: <0..500>
+LIFESTEAL: <0..200>
+CONTACT: <0=auto|1=si|2=no>
 COLOR: <R,G,B>
-STYLE: <none|blade|axe|spear|mg|orbit|cactus|lightwing|shackles|zone>
-RULE: trig=<TRIG> act=<ACT> [parametri]   (1..10 righe)
+ACCENT: <R,G,B>
+PATTERN: <0..4>
+TRAIL: <0..5>
+STYLE: <none|blade|axe|spear|mg|orbit|cactus|lightwing|shackles|zone|crown|halo|horns|shield_ring|saw|staff|snake>
+RULE: trig=<TRIG> act=<ACT> [parametri]   (1..20 righe)
 
-Parametri RULE: cond int amt dur cnt x y ang spd rad w h target str var bnc rep home pierce once track ign.
 TRIG: ON_START | EVERY | ON_FRAME | ON_WALL | ON_HIT | ON_HURT | ON_KILL | WHEN | ON_PROJ_HIT | ON_SHIELD_BREAK.
+Parametri RULE: cond int amt dur cnt x y ang spd rad w h target str var bnc rep home pierce once track ign.
 )PROMPT";
 
-static const char* kPromptB = R"PROMPT(ACT: PROJ(cnt,ang,spd,amt,rad,bnc,home,pierce) | LASER(cnt,ang,amt,bnc) | ULTRA_BEAM(dur,amt,bnc,track) | BLACK_HOLE(x,y,dur,rad,amt,spd) | WALL_BARRIER(x,y,w,h,dur,bnc) | GRAVITY_FLIP(x,y,dur,target) | TIME_SCALE(amt,dur,target) | TELEPORT(x,y,target=behind) | DASH(ang,spd) | INVERT_VEL(target=self|enemy) | STUN(dur) | SLOW(dur) | POISON(amt,dur) | DAMAGE(amt,target=all,ign) | HEAL(amt) | STEAL_HP(amt) | STEAL_ABILITY(once=1) | EXPLODE(amt,rad) | SHOCKWAVE(amt,rad) | FREEZE_PROJ | SPAWN_MINION(cnt,amt) | SPAWN_TURRET(amt,dur) | HAZARD(str=web|darkweb|frost|acid|shackle|dice|spike|bomb,x,y,rad,dur,amt) | PULL(spd) | PUSH(spd) | SET_POS(x,y) | SET_VEL(x,y) | DRAW_FX(str) | SET_VAR(var=0..5,amt) | ADD_STAT(str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect,amt) | METEOR(cnt,amt,rad,x,y) | CHAIN_LIGHTNING(cnt,amt,dur) | SHIELD_BURST(amt,rad) | VAMPIRIC_AURA(amt,rad) | ORBIT_SAW(cnt) | MAGNET_FIELD(rad,spd) | CONFUSE(dur) | SWAP_POS | GIANT_MODE(amt,dur,rad) | MIRROR_CLONE(cnt,amt) | HOMING_MISSILE(cnt,amt,spd,rad) | CLEANSE_HEAL(amt).
+static const char* kPromptB = R"PROMPT(ACT: PROJ(cnt,ang,spd,amt,rad,bnc,home,pierce,str=hook|poison|heal) | HOMING_MISSILE(cnt,amt,spd,rad) | LASER(cnt,ang,amt,bnc) | CHAIN_LIGHTNING(cnt,amt,dur) | ULTRA_BEAM(dur,amt,bnc,track) | METEOR(cnt,amt,rad,x,y) | BLACK_HOLE(x,y,dur,rad,amt,spd) | WALL_BARRIER(x,y,w,h,dur,bnc) | GRAVITY_FLIP(x,y,dur,target) | TIME_SCALE(amt,dur,target) | TELEPORT(x,y,target=behind) | SWAP_POS | DASH(ang,spd) | INVERT_VEL(target=self|enemy) | STUN(dur) | SLOW(dur) | CONFUSE(dur) | POISON(amt,dur) | DAMAGE(amt,target=all,ign) | HEAL(amt) | CLEANSE_HEAL(amt) | STEAL_HP(amt) | VAMPIRIC_AURA(amt,rad) | SHIELD_BURST(amt,rad) | STEAL_ABILITY(once=1) | EXPLODE(amt,rad) | SHOCKWAVE(amt,rad) | FREEZE_PROJ | SPAWN_MINION(cnt,amt) | MIRROR_CLONE(cnt,amt) | SPAWN_TURRET(amt,dur) | HAZARD(str=web|darkweb|frost|acid|shackle|dice|spike|pspike|bomb|icebomb|rail|cannon|grave|slime,x,y,rad,dur,amt) | PULL(spd) | PUSH(spd) | MAGNET_FIELD(rad,spd) | ORBIT_SAW(cnt) | GIANT_MODE(amt,dur,rad) | SET_POS(x,y) | SET_VEL(x,y) | DRAW_FX(str) | SET_VAR(var=0..5,amt) | ADD_STAT(str=hp|maxhp|dmg|speed|r|blades|shield|regen|reflect,amt).
 Vars: hp maxhp hppct dmg speed r x y vx vy blades shield ehp emaxhp ehppct ex ey evx evy er dist angle time bounces hits hurts i v0..v5 pi rand sin cos abs sqrt min max clamp.
-ESEMPIO:
-CHAT: Apre un buco nero sul nemico e ferma il tempo sotto il 35% di vita.
-NAME: Palla Singolarita
-RARITY: ULTRA
-HP: 135
-DMG: 8
-SPEED: 1.0
-SIZE: 1.15
-COLOR: 168,85,247
-STYLE: orbit
-RULE: trig=EVERY act=BLACK_HOLE int="7" amt="4" x="ex" y="ey" dur="3" rad="3" spd="12"
-RULE: trig=WHEN act=TIME_SCALE cond="hppct<35" amt="0" dur="2" once="1"
 )PROMPT";
 
 static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& turns, const std::string& curScript, int think) {
@@ -354,8 +342,8 @@ static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& tu
 static std::vector<int> ThinkOrder(const std::string& model, int mode) {
     std::string l = Lower(model);
     if (l.rfind("gemini-2.5", 0) == 0) return { 1, 0 };
-    if (Has(l, "3.5-flash-lite") || Has(l, "lite")) return { 2, 3, 0 }; // 3.5-flash-lite richiede thinkingLevel minimal/low
-    if (Has(l, "3.7")) return { 3, 0 }; // 3.7-flash rifiuta minimal
+    if (Has(l, "3.5-flash-lite") || Has(l, "lite")) return { 2, 3, 0 };
+    if (Has(l, "3.7")) return { 3, 0 };
     if (mode == 1) return { 2, 3, 0, 1 };
     return { 2, 3, 0 };
 }
@@ -384,16 +372,14 @@ static bool ExtractReply(const std::string& body, std::string& text, std::string
 static void SleepMs(int ms) { for (int t = 0; t < ms && !g_cancel.load(); t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
 
 // ============================================================================
-//  Motore AI Locale Offline (0ms, zero rete, zero API key)
+//  Motore AI Locale Istantaneo (0ms, zero rete, tutte le 42 azioni)
 // ============================================================================
 static std::string StripAccents(std::string s) {
-    // Normalizza le lettere accentate UTF-8 comuni in ASCII minuscolo
     std::string o;
     for (size_t i = 0; i < s.size();) {
         unsigned char c = (unsigned char)s[i];
         if (c == 0xC3 && i + 1 < s.size()) {
-            unsigned char d = (unsigned char)s[i + 1];
-            char rep = 'a';
+            unsigned char d = (unsigned char)s[i + 1]; char rep = 'a';
             if (d == 0xA0 || d == 0xA1 || d == 0x80 || d == 0x81) rep = 'a';
             else if (d == 0xA8 || d == 0xA9 || d == 0x88 || d == 0x89) rep = 'e';
             else if (d == 0xAC || d == 0xAD || d == 0x8C || d == 0x8D) rep = 'i';
@@ -407,7 +393,7 @@ static std::string StripAccents(std::string s) {
 }
 static int ExtractNearNum(const std::string& s, const char* kw, int defVal) {
     size_t p = s.find(kw); if (p == std::string::npos) return defVal;
-    size_t a = p > 12 ? p - 12 : 0, b = std::min(s.size(), p + std::strlen(kw) + 12);
+    size_t a = p > 14 ? p - 14 : 0, b = std::min(s.size(), p + std::strlen(kw) + 14);
     for (size_t i = a; i < b; i++) if (std::isdigit((unsigned char)s[i])) return std::atoi(s.c_str() + i);
     return defVal;
 }
@@ -419,9 +405,9 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
     std::string l = StripAccents(prompt);
     auto hasAny = [&](std::initializer_list<const char*> ws) { for (const char* w : ws) if (l.find(w) != std::string::npos) return true; return false; };
 
-    bool modify = !curScript.empty() && hasAny({ "aggiung", "piu ", "meno ", "cambia", "modifica", "rendi", "aumenta", "togli", "invece" });
-    std::string name = "Palla Cosmica", rar = "EPICO", style = "none", col = "56,189,248";
-    int hp = 100, dmg = 8, shield = 0, reflect = 0; float spd = 1.0f, sz = 1.15f, regen = 0, lifesteal = 0;
+    bool modify = !curScript.empty() && hasAny({ "aggiung", "piu ", "meno ", "cambia", "modifica", "rendi", "aumenta", "togli", "invece", "rimuov" });
+    std::string name = "Palla Cosmica", rar = "EPICO", style = "none", col = "56,189,248", acc = "255,255,255";
+    int hp = 100, dmg = 8, shield = 0, reflect = 0, pat = 0, tr = 0, cm = 0; float spd = 1.0f, sz = 1.15f, regen = 0, lifesteal = 0;
     std::vector<std::string> rules;
 
     if (modify) {
@@ -429,11 +415,15 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
         while (std::getline(is, ln)) {
             if (ln.rfind("NAME:", 0) == 0) name = ln.substr(6);
             else if (ln.rfind("RARITY:", 0) == 0) rar = ln.substr(8);
-            else if (ln.rfind("HP:", 0) == 0) hp = 100;
+            else if (ln.rfind("HP:", 0) == 0) hp = std::max(50, std::min(2000, std::atoi(ln.c_str() + 3)));
             else if (ln.rfind("DMG:", 0) == 0) dmg = std::atoi(ln.c_str() + 4);
             else if (ln.rfind("SPEED:", 0) == 0) spd = std::strtof(ln.c_str() + 6, nullptr);
             else if (ln.rfind("SIZE:", 0) == 0) sz = std::strtof(ln.c_str() + 5, nullptr);
             else if (ln.rfind("COLOR:", 0) == 0) col = ln.substr(7);
+            else if (ln.rfind("ACCENT:", 0) == 0) acc = ln.substr(8);
+            else if (ln.rfind("PATTERN:", 0) == 0) pat = std::atoi(ln.c_str() + 8);
+            else if (ln.rfind("TRAIL:", 0) == 0) tr = std::atoi(ln.c_str() + 6);
+            else if (ln.rfind("CONTACT:", 0) == 0) cm = std::atoi(ln.c_str() + 8);
             else if (ln.rfind("STYLE:", 0) == 0) style = ln.substr(7);
             else if (ln.rfind("SHIELD:", 0) == 0) shield = std::atoi(ln.c_str() + 7);
             else if (ln.rfind("REGEN:", 0) == 0) regen = std::strtof(ln.c_str() + 6, nullptr);
@@ -441,72 +431,63 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
             else if (ln.rfind("LIFESTEAL:", 0) == 0) lifesteal = std::strtof(ln.c_str() + 10, nullptr);
             else if (ln.rfind("RULE:", 0) == 0) rules.push_back(ln);
         }
+        if (hasAny({ "togli tutt", "rimuovi tutt", "reset" })) rules.clear();
     } else {
-        if (hasAny({ "fuoco", "lava", "fiamma", "drago", "sole", "esplos" })) { name = "Palla Fiamma"; col = "249,115,22"; style = "zone"; }
-        else if (hasAny({ "ghiaccio", "gelo", "neve", "freddo" })) { name = "Palla Glaciale"; col = "125,211,252"; style = "orbit"; }
-        else if (hasAny({ "nero", "vuoto", "buco", "cosmo", "ombra", "oscur" })) { name = "Palla Singolarita"; col = "168,85,247"; style = "orbit"; }
-        else if (hasAny({ "tempo", "crono", "dio", "orolog" })) { name = "Palla Crono"; col = "250,204,21"; style = "orbit"; }
-        else if (hasAny({ "fulmine", "tuono", "elettr", "laser", "raggio" })) { name = "Palla Fulmine"; col = "34,211,238"; style = "mg"; }
-        else if (hasAny({ "veleno", "acido", "ragno", "tossic" })) { name = "Palla Tossica"; col = "132,204,22"; style = "cactus"; }
-        else if (hasAny({ "vampir", "sangue", "ruba" })) { name = "Palla Scarlatta"; col = "220,38,38"; style = "blade"; }
-        else if (hasAny({ "luce", "angelo", "ali", "oro" })) { name = "Palla Angelica"; col = "253,224,71"; style = "lightwing"; }
-        else if (hasAny({ "lama", "spada", "ascia", "lancia", "guerri" })) { name = "Palla Guerriero"; col = "56,189,248"; style = "blade"; }
+        if (hasAny({ "fuoco", "lava", "fiamma", "drago", "sole", "meteor" })) { name = "Palla Fiamma"; col = "249,115,22"; acc = "254,240,138"; tr = 1; style = "zone"; }
+        else if (hasAny({ "ghiaccio", "gelo", "neve", "freddo" })) { name = "Palla Glaciale"; col = "125,211,252"; acc = "255,255,255"; tr = 2; style = "orbit"; }
+        else if (hasAny({ "nero", "vuoto", "buco", "cosmo", "ombra", "oscur" })) { name = "Palla Singolarita"; col = "168,85,247"; acc = "34,211,238"; tr = 5; pat = 2; style = "orbit"; }
+        else if (hasAny({ "tempo", "crono", "dio", "orolog" })) { name = "Palla Crono"; col = "250,204,21"; acc = "56,189,248"; style = "halo"; }
+        else if (hasAny({ "fulmin", "tuono", "elettr", "laser", "raggio" })) { name = "Palla Fulmine"; col = "34,211,238"; acc = "255,255,255"; tr = 4; style = "mg"; }
+        else if (hasAny({ "veleno", "acido", "ragno", "tossic" })) { name = "Palla Tossica"; col = "132,204,22"; acc = "168,85,247"; style = "cactus"; }
+        else if (hasAny({ "vampir", "sangue", "ruba" })) { name = "Palla Scarlatta"; col = "220,38,38"; acc = "255,120,140"; style = "horns"; }
+        else if (hasAny({ "luce", "angelo", "ali", "oro", "corona" })) { name = "Palla Angelica"; col = "253,224,71"; acc = "255,255,255"; style = "lightwing"; }
+        else if (hasAny({ "lama", "spada", "ascia", "lancia", "sega" })) { name = "Palla Guerriero"; col = "56,189,248"; acc = "226,232,240"; style = "blade"; }
     }
 
     if (hasAny({ "rosso" })) col = "239,68,68"; else if (hasAny({ "blu", "azzurr" })) col = "59,130,246";
     else if (hasAny({ "verde" })) col = "34,197,94"; else if (hasAny({ "viola" })) col = "168,85,247";
     else if (hasAny({ "giall", "oro" })) col = "245,180,25"; else if (hasAny({ "rosa", "fucsia" })) col = "236,72,153";
+    if (hasAny({ "arcobalen" })) tr = 3;
 
     if (hasAny({ "ultra", "op", "divin", "immort" })) { rar = "ULTRA"; }
     else if (hasAny({ "leggend" })) rar = "LEGGENDARIO";
     else if (hasAny({ "mitic" })) rar = "MITICO";
     else if (hasAny({ "raro" })) rar = "RARO";
 
-    if (hasAny({ "piu veloce", "veloce", "rapida", "turbo" })) spd = std::min(2.6f, spd + 0.35f);
-    if (hasAny({ "lenta" })) spd = std::max(0.55f, spd - 0.25f);
-    if (hasAny({ "grossa", "gigante", "grande", "enorme" })) { sz = std::min(1.8f, sz + 0.35f); }
-    if (hasAny({ "piccola", "minuscol" })) sz = std::max(0.65f, sz - 0.3f);
-    if (hasAny({ "tanta vita", "tank", "resistente", "piu vita" })) shield = std::max(shield, 40);
+    int nHp = ExtractNearNum(l, "vita", -1); if (nHp < 0) nHp = ExtractNearNum(l, "hp", -1);
+    if (nHp >= 50) hp = std::min(2000, nHp);
+    int nDmg = ExtractNearNum(l, "danno", -1); if (nDmg < 0) nDmg = ExtractNearNum(l, "dmg", -1);
+    if (nDmg >= 0) dmg = std::min(500, nDmg);
+    if (hasAny({ "piu veloce", "veloce", "rapida", "turbo" })) spd = std::min(4.5f, spd + 0.4f);
+    if (hasAny({ "lenta" })) spd = std::max(0.35f, spd - 0.3f);
+    if (hasAny({ "grossa", "gigante", "grande", "enorme" })) sz = std::min(2.6f, sz + 0.4f);
+    if (hasAny({ "piccola", "minuscol" })) sz = std::max(0.45f, sz - 0.35f);
     if (hasAny({ "scudo", "barriera" })) shield = std::max(shield, ExtractNearNum(l, "scudo", 60));
-    if (hasAny({ "rigenera", "regen" })) regen = std::max(regen, (float)ExtractNearNum(l, "rigener", 4));
+    if (hasAny({ "rigenera", "regen" })) regen = std::max(regen, (float)ExtractNearNum(l, "rigener", 5));
     if (hasAny({ "riflett", "spine" })) reflect = std::max(reflect, 4);
-    if (hasAny({ "rubavita", "lifesteal", "vampir" })) lifesteal = std::max(lifesteal, 40.0f);
+    if (hasAny({ "rubavita", "lifesteal", "vampir" })) lifesteal = std::max(lifesteal, 45.0f);
 
-    std::string trig = "EVERY", iv = "2.2", cond = "1", once = "0";
+    std::string trig = "EVERY";
     if (hasAny({ "sul muro", "muro", "rimbalz" }) && !hasAny({ "laser rimbalz", "proiettili rimbalz" })) trig = "ON_WALL";
-    else if (hasAny({ "poca vita", "sta per morire", "sotto" })) { trig = "WHEN"; cond = "hppct<35"; once = "1"; }
+    else if (hasAny({ "poca vita", "sta per morire", "sotto" })) trig = "WHEN";
     else if (hasAny({ "colpita", "subisce" })) trig = "ON_HURT";
     else if (hasAny({ "a contatto", "colpisce" })) trig = "ON_HIT";
 
-    if (hasAny({ "buco nero", "buchi neri", "singolarit", "attira" })) {
-        rar = "ULTRA"; rules.push_back("RULE: trig=EVERY act=BLACK_HOLE int=\"7\" amt=\"4\" x=\"ex\" y=\"ey\" dur=\"3\" rad=\"3.2\" spd=\"13\"");
-    }
-    if (hasAny({ "ferma il tempo", "ferma tempo", "za warudo", "stop tempo" })) {
-        rar = "ULTRA"; rules.push_back("RULE: trig=WHEN act=TIME_SCALE cond=\"hppct<45\" amt=\"0\" dur=\"2.2\" once=\"1\"");
-    } else if (hasAny({ "rallenta il tempo", "tempo lento" })) {
-        rules.push_back("RULE: trig=EVERY act=TIME_SCALE int=\"7\" amt=\"0.35\" dur=\"2.5\"");
-    }
-    if (hasAny({ "raggio continuo", "ultra raggio", "kamehameha", "fascio continuo" })) {
-        rar = "LEGGENDARIO"; rules.push_back("RULE: trig=EVERY act=ULTRA_BEAM int=\"6\" amt=\"4\" dur=\"2.5\" bnc=\"1\" track=\"1\"");
-    }
-    if (hasAny({ "laser" })) {
-        int cnt = hasAny({ "3", "tre" }) ? 3 : (hasAny({ "5", "cinque" }) ? 5 : 2);
-        int bnc = hasAny({ "rimbalz" }) ? 3 : 1;
-        rules.push_back("RULE: trig=" + trig + " act=LASER int=\"2.2\" amt=\"9\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" bnc=\"" + std::to_string(bnc) + "\"");
-    }
+    if (hasAny({ "buco nero", "buchi neri", "singolarit", "attira" })) { rar = "ULTRA"; rules.push_back("RULE: trig=EVERY act=BLACK_HOLE int=\"6\" amt=\"5\" x=\"ex\" y=\"ey\" dur=\"3\" rad=\"3.2\" spd=\"14\""); }
+    if (hasAny({ "ferma il tempo", "ferma tempo", "za warudo", "stop tempo" })) { rar = "ULTRA"; rules.push_back("RULE: trig=WHEN act=TIME_SCALE cond=\"hppct<50\" amt=\"0\" dur=\"2.5\" once=\"1\""); }
+    else if (hasAny({ "rallenta il tempo", "tempo lento" })) rules.push_back("RULE: trig=EVERY act=TIME_SCALE int=\"6\" amt=\"0.35\" dur=\"2.5\"");
+    if (hasAny({ "raggio continuo", "ultra raggio", "kamehameha", "fascio continuo" })) { rar = "LEGGENDARIO"; rules.push_back("RULE: trig=EVERY act=ULTRA_BEAM int=\"5.5\" amt=\"4\" dur=\"2.5\" bnc=\"1\" track=\"1\""); }
+    if (hasAny({ "laser" })) { int cnt = hasAny({ "3", "tre" }) ? 3 : (hasAny({ "5", "cinque" }) ? 5 : 2); int bnc = hasAny({ "rimbalz" }) ? 3 : 1; rules.push_back("RULE: trig=" + trig + " act=LASER int=\"2.0\" amt=\"10\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" bnc=\"" + std::to_string(bnc) + "\""); }
     if (hasAny({ "spara", "proiettil", "raffica", "ventaglio", "frecce", "colpi", "teleguidat", "insegu" })) {
         int cnt = hasAny({ "raffica", "ventaglio", "3", "tre" }) ? 3 : (hasAny({ "5", "cinque" }) ? 5 : 1);
-        int bnc = hasAny({ "rimbalz" }) ? 2 : 0;
-        int hm = hasAny({ "teleguidat", "insegu", "ricerca" }) ? 1 : 0;
-        rules.push_back("RULE: trig=" + trig + " act=PROJ int=\"1.6\" amt=\"8\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" spd=\"14\" rad=\"0.26\" bnc=\"" + std::to_string(bnc) + "\" home=\"" + std::to_string(hm) + "\"");
+        int bnc = hasAny({ "rimbalz" }) ? 2 : 0; int hm = hasAny({ "teleguidat", "insegu", "ricerca" }) ? 1 : 0;
+        rules.push_back("RULE: trig=" + trig + " act=PROJ int=\"1.4\" amt=\"8\" cnt=\"" + std::to_string(cnt) + "\" ang=\"angle\" spd=\"14\" rad=\"0.26\" bnc=\"" + std::to_string(bnc) + "\" home=\"" + std::to_string(hm) + "\"");
     }
-    if (hasAny({ "ruba abilita", "copia abilita", "ruba l'abilita" })) {
-        rar = "ULTRA"; rules.push_back("RULE: trig=ON_START act=STEAL_ABILITY once=\"1\"");
-    }
+    if (hasAny({ "ruba abilita", "copia abilita", "ruba l'abilita" })) { rar = "ULTRA"; rules.push_back("RULE: trig=ON_START act=STEAL_ABILITY once=\"1\""); }
     if (hasAny({ "teletrasport", "dietro" })) rules.push_back("RULE: trig=EVERY act=TELEPORT int=\"4\" target=\"behind\"");
     if (hasAny({ "esplod", "esplos", "bomba" })) rules.push_back("RULE: trig=" + (trig=="EVERY"?"ON_HIT":trig) + " act=EXPLODE amt=\"14\" rad=\"3.2\"");
-    if (hasAny({ "onda" })) rules.push_back("RULE: trig=EVERY act=SHOCKWAVE int=\"2.4\" amt=\"11\" rad=\"4.2\"");
-    if (hasAny({ "clon", "minion", "evoca" })) rules.push_back("RULE: trig=EVERY act=SPAWN_MINION int=\"8\" cnt=\"2\" amt=\"28\"");
+    if (hasAny({ "onda" })) rules.push_back("RULE: trig=EVERY act=SHOCKWAVE int=\"2.2\" amt=\"11\" rad=\"4.2\"");
+    if (hasAny({ "clon", "minion", "evoca" })) rules.push_back("RULE: trig=EVERY act=SPAWN_MINION int=\"7\" cnt=\"2\" amt=\"30\"");
     if (hasAny({ "torrett", "cannon" })) rules.push_back("RULE: trig=EVERY act=SPAWN_TURRET int=\"5\" amt=\"6\" dur=\"6\"");
     if (hasAny({ "muro tempor", "barriera" })) rules.push_back("RULE: trig=EVERY act=WALL_BARRIER int=\"5\" x=\"0\" y=\"0\" w=\"4\" h=\"0.8\" dur=\"3.5\" bnc=\"1\"");
     if (hasAny({ "gravit" })) rules.push_back("RULE: trig=EVERY act=GRAVITY_FLIP int=\"5\" x=\"0\" y=\"10\" dur=\"2.5\"");
@@ -514,33 +495,34 @@ AiResult LocalAiGenerate(const std::vector<ChatTurn>& history, const std::string
     if (hasAny({ "stord", "stun", "paralizz" })) rules.push_back("RULE: trig=ON_HIT act=STUN dur=\"1.1\"");
     if (hasAny({ "rallent", "ghiacc", "gelo", "congela" })) rules.push_back("RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"frost\" x=\"x\" y=\"y\" rad=\"1.2\" dur=\"4\"");
     if (hasAny({ "cura", "guari" })) rules.push_back("RULE: trig=EVERY act=HEAL int=\"3.0\" amt=\"12\"");
-    if (hasAny({ "scatt", "dash" })) rules.push_back("RULE: trig=EVERY act=DASH int=\"2.6\" ang=\"angle\" spd=\"18\"");
+    if (hasAny({ "scatt", "dash" })) rules.push_back("RULE: trig=EVERY act=DASH int=\"2.4\" ang=\"angle\" spd=\"18\"");
     if (hasAny({ "lame", "lama", "sega" })) { style = hasAny({ "sega" }) ? "saw" : "blade"; rules.push_back("RULE: trig=ON_START act=ORBIT_SAW cnt=\"3\" once=\"1\""); }
-    if (hasAny({ "meteor", "pioggia" })) rules.push_back("RULE: trig=EVERY act=METEOR int=\"3.2\" cnt=\"3\" amt=\"11\" rad=\"2.5\"");
-    if (hasAny({ "fulmin", "catena", "saetta" })) rules.push_back("RULE: trig=EVERY act=CHAIN_LIGHTNING int=\"2.8\" cnt=\"3\" amt=\"9\" dur=\"0.6\"");
-    if (hasAny({ "missil", "razz" })) rules.push_back("RULE: trig=EVERY act=HOMING_MISSILE int=\"2.2\" cnt=\"2\" amt=\"8\" spd=\"13\" rad=\"2.4\"");
-    if (hasAny({ "gigant", "coloss", "trasform" })) rules.push_back("RULE: trig=WHEN act=GIANT_MODE cond=\"hppct<65\" amt=\"6\" dur=\"5\" rad=\"1.5\" once=\"1\"");
+    if (hasAny({ "meteor", "pioggia" })) rules.push_back("RULE: trig=EVERY act=METEOR int=\"3.0\" cnt=\"3\" amt=\"11\" rad=\"2.5\"");
+    if (hasAny({ "fulmin", "catena", "saetta" })) rules.push_back("RULE: trig=EVERY act=CHAIN_LIGHTNING int=\"2.6\" cnt=\"3\" amt=\"9\" dur=\"0.6\"");
+    if (hasAny({ "missil", "razz" })) rules.push_back("RULE: trig=EVERY act=HOMING_MISSILE int=\"2.0\" cnt=\"2\" amt=\"9\" spd=\"13\" rad=\"2.4\"");
+    if (hasAny({ "gigant", "coloss", "trasform" })) rules.push_back("RULE: trig=WHEN act=GIANT_MODE cond=\"hppct<70\" amt=\"6\" dur=\"5\" rad=\"1.5\" once=\"1\"");
     if (hasAny({ "scambi", "swap" })) rules.push_back("RULE: trig=EVERY act=SWAP_POS int=\"4.5\"");
     if (hasAny({ "confond", "confus" })) rules.push_back("RULE: trig=ON_HIT act=CONFUSE dur=\"2.5\"");
     if (hasAny({ "magnet" })) rules.push_back("RULE: trig=EVERY act=MAGNET_FIELD int=\"3.0\" rad=\"5.0\" spd=\"18\"");
     if (hasAny({ "specch", "copia" })) rules.push_back("RULE: trig=EVERY act=MIRROR_CLONE int=\"8.0\" cnt=\"1\" amt=\"40\"");
     if (hasAny({ "purific", "pulis" })) rules.push_back("RULE: trig=EVERY act=CLEANSE_HEAL int=\"4.0\" amt=\"15\"");
-    if (hasAny({ "corona", "re " })) style = "crown"; else if (hasAny({ "corna", "demon" })) style = "horns"; else if (hasAny({ "scettro", "mag" })) style = "staff";
+    if (hasAny({ "corona" })) style = "crown"; else if (hasAny({ "corna", "demon" })) style = "horns"; else if (hasAny({ "scettro", "mag" })) style = "staff";
 
-    if (rules.empty()) rules.push_back("RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"8\" cnt=\"2\" ang=\"angle\" spd=\"14\" rad=\"0.25\" bnc=\"1\"");
+    if (rules.empty()) rules.push_back("RULE: trig=EVERY act=PROJ int=\"1.5\" amt=\"8\" cnt=\"2\" ang=\"angle\" spd=\"14\" rad=\"0.25\" bnc=\"1\"");
     while (rules.size() > 30) rules.pop_back();
 
     std::ostringstream out;
-    out << "CHAT: Palla creata in modalità Locale (Offline) con " << rules.size() << " abilità!\n"
+    out << "CHAT: Palla creata in modalità Locale (0ms) con " << rules.size() << " regole!\n"
         << "NAME: " << name << "\nRARITY: " << rar << "\nHP: " << hp << "\nDMG: " << dmg
-        << "\nSPEED: " << spd << "\nSIZE: " << sz << "\nCOLOR: " << col << "\nSTYLE: " << style << "\n";
+        << "\nSPEED: " << spd << "\nSIZE: " << sz << "\nCOLOR: " << col << "\nACCENT: " << acc
+        << "\nPATTERN: " << pat << "\nTRAIL: " << tr << "\nCONTACT: " << cm << "\nSTYLE: " << style << "\n";
     if (regen > 0) out << "REGEN: " << regen << "\n";
     if (shield > 0) out << "SHIELD: " << shield << "\n";
     if (reflect > 0) out << "REFLECT: " << reflect << "\n";
     if (lifesteal > 0) out << "LIFESTEAL: " << lifesteal << "\n";
     for (const auto& rl : rules) out << rl << "\n";
 
-    R.ok = true; R.text = out.str(); R.model = "Locale (Offline)";
+    R.ok = true; R.text = out.str(); R.model = "Locale (0ms)";
     return R;
 }
 
@@ -551,7 +533,7 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
         return LocalAiGenerate(history, curScript);
     }
     AiResult R; std::string key = SanitizeApiKey(apiKeyRaw);
-    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure seleziona Modo: Locale 0ms per creare subito offline!)."; return R; }
+    if (key.size() < 20) { R.keyProblem = true; R.error = "Manca la API Key (oppure passa a 'Modo: Locale 0ms' in alto per creare gratis offline!)."; return R; }
 
     std::vector<std::pair<bool, std::string>> turns;
     for (const auto& t : history) {
@@ -579,7 +561,7 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
     std::string lastErr = "nessun modello disponibile"; int attempts = 0;
     auto cancelled = [&]() { if (!g_cancel.load()) return false; R.cancelled = true; R.error = "Annullato"; return true; };
 
-    for (size_t i = 0; i < cands.size() && attempts < 12; i++) {
+    for (size_t i = 0; i < cands.size() && attempts < 14; i++) {
         const std::string model = cands[i];
         std::vector<int> order = ThinkOrder(model, mode); std::string ck = model + "|" + std::to_string(mode);
         auto okIt = g_thinkOk.find(ck);
@@ -605,11 +587,11 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
                     lastErr = why.empty() ? "risposta vuota" : why; modelDone = true; break;
                 }
                 std::string msg = ErrMsg(h.body);
-                if (h.status == 400 && think != 0 && ThinkErr(msg)) break;
+                if (h.status == 400 && (ThinkErr(msg) || think != 0)) break;
                 if (h.status == 401 || h.status == 403 || (h.status == 400 && (Has(Lower(msg), "api key") || Has(Lower(msg), "api_key")))) { R.keyProblem = true; R.error = AuthMessage(h.status, msg); return R; }
                 lastErr = "HTTP " + std::to_string(h.status) + ": " + msg;
                 if (h.status == 404) { if (model == AiGetModel()) AiForgetModel(); modelDone = true; break; }
-                if ((h.status == 429 || h.status >= 500) && retry == 0) { SleepMs(800); continue; }
+                if ((h.status == 429 || h.status >= 500) && retry == 0) { SleepMs(700); continue; }
                 modelDone = true; break;
             }
         }
@@ -620,7 +602,7 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
         }
     }
     R.error = "Gemini non ha risposto (" + lastErr + ")";
-    if (Has(lastErr, "HTTP 429")) R.error = "Limite Gemini raggiunto (429): attendi 1 minuto o passa a Modo: Locale.";
+    if (Has(lastErr, "HTTP 429")) R.error = "Limite Gemini raggiunto (429): attendi 1 minuto o usa 'Modo: Locale 0ms'.";
     return R;
 }
 
@@ -777,9 +759,7 @@ std::string NativeNetDiagnose() {
     return b;
 #endif
 }
-// ============================================================================
-//  Bluetooth PvP JNI
-// ============================================================================
+
 bool NativeBtAvailable() {
 #ifdef __ANDROID__
     return true;
