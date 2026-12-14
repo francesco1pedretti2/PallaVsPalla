@@ -398,6 +398,11 @@ void PallaGame::SendAiChatMessage() {
         AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt); HandleAiResult(loc, AiJob::CHAT);
         return;
     }
+    if (aiMode == 2) {
+        ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true;
+        AiResult loc = LocalAiGenerate(chatHistory, draftCustom.customPrompt); HandleAiResult(loc, AiJob::CHAT);
+        return;
+    }
     if (aiMode == 3) {
         ChatTurn u; u.isUser = true; u.text = msg; chatHistory.push_back(u); chatInput.clear(); chatStick = true; aiRetried = false;
         if (LocalLlmHasModelFile()) StartAiJob(AiJob::CHAT);
@@ -1080,6 +1085,7 @@ void PallaGame::KeyModal() {
     if (modalOffer && !modalError.empty()) {
         if (ui.Button({ r.x + 26, fy - 56, r.width - 52, 44 }, "Salva comunque (senza verifica)", Pal::PanelHi, Pal::Orange, 15)) { geminiApiKey = SanitizeApiKey(modalKey); WriteKey(); keyModal = false; modalOffer = false; SetToast("Chiave salvata (non verificata)"); }
     }
+    if (ui.Button({ r.x + 26, fy - 46, r.width - 52, 38 }, "Oppure usa AI Locale (0ms) senza API Key", Pal::PanelHi, Pal::Green, 14.5f)) { aiMode = 2; AiSetMode(2); WriteKey(); keyModal = false; SetToast("AI Locale 0ms attiva!"); }
     if (ui.Button({ r.x + 26, fy, 160, 52 }, "Chiudi", Pal::PanelHi, Pal::Text, 17)) keyModal = false;
     if (ui.Button({ r.x + 196, fy, r.width - 222, 52 }, busy ? "VERIFICA IN CORSO..." : "VERIFICA E SALVA", Pal::Green, { 6, 30, 18, 255 }, 18, busy || modalKey.empty())) { modalError.clear(); StartAiJob(AiJob::VERIFY); }
 }
@@ -1423,6 +1429,7 @@ void PallaGame::SaveEdit() {
         aiEditMode = false; state = GameState::COLLECTION; collScroll = 1e6f; SND(SFX_WIN);
         return;
     }
+    editDraft.power = 1.0f;
     editDraft.power = 1.0f;
     ApplyDraftTo(*editTarget, editDraft);
     if (editBuiltin) { editedIds.insert(editTarget->id); WriteEdits(); } else WriteCustomBalls();

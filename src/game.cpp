@@ -260,7 +260,7 @@ Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int te
     float spd=(minion?10.5f:9.5f)*f.speedMult; f.vel={cosf(ang)*spd,sinf(ang)*spd}; f.r=minion?0.58f:def->baseRadius;
     int baseHp=fused?std::max(def->hp,fused->hp):def->hp; if (minion) baseHp=28;
     f.maxHp=(int)(baseHp*((ranked&&team==1)?1.12f:1.0f)); f.hp=f.maxHp;
-    f.blades=(def->ability()=="blade"||def->visualStyle=="blade"||(fused&&(fused->ability()=="blade"||fused->visualStyle=="blade")))?2:0;
+    f.blades=0;
     f.timerA=RandF(0,0.35f); f.timerB=RandF(0,0.35f); f.look=ang;
     f.regen=def->regen+(fused?fused->regen:0.0f); f.shield=def->shield+(fused?fused->shield:0); f.customReflect=def->reflect+(fused?fused->reflect:0);
     f.runtimeRules=def->scriptRules;
@@ -375,6 +375,16 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
         if (!demo) { shake=0.36f; Audio_Play(audio,SFX_KO,soundOn); }
         if (attackerIdx>=0&&attackerIdx<(int)fighters.size()&&fighters[attackerIdx].hp>0) TriggerVmEvent(attackerIdx,VmTrig::ON_KILL,targetIdx,audio,soundOn);
     }
+}
+
+static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
+    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
+    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
+}
+
+static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
+    size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
+    if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
 }
 
 void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const GameAudio* audio, bool soundOn) {
