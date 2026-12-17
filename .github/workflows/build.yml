@@ -34,10 +34,11 @@ jobs:
               p.repositories.all(rewriteRepo)
           }
           EOF
-      - name: Setup Android NDK
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: r26b
+      - name: Install Android NDK & CMake 3.30.3
+        run: |
+          SDK_MGR=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+          yes | $SDK_MGR --licenses >/dev/null 2>&1 || true
+          $SDK_MGR "ndk;26.1.10909125" "cmake;3.30.3"
       - name: Checkout Raymob
         run: |
           git clone --recurse-submodules https://github.com/Bigfoot71/raymob.git android-build
