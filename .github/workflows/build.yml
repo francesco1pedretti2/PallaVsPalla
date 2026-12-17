@@ -11,6 +11,29 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+      - name: Setup Gradle Cache & Mirror
+        uses: gradle/actions/setup-gradle@v4
+      - name: Configure Google Maven Central Mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          def rewriteRepo = { repo ->
+              if (repo instanceof MavenArtifactRepository) {
+                  def u = repo.url.toString()
+                  if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                      repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          gradle.settingsEvaluated { s ->
+              s.pluginManagement.repositories.all(rewriteRepo)
+              s.dependencyResolutionManagement.repositories.all(rewriteRepo)
+          }
+          gradle.allprojects { p ->
+              p.buildscript.repositories.all(rewriteRepo)
+              p.repositories.all(rewriteRepo)
+          }
+          EOF
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         with:
