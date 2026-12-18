@@ -226,7 +226,8 @@ void ArenaMatch::Init(const std::vector<std::pair<const BallDef*, const BallDef*
         Fighter f=MakeFighter(allies[i].first,allies[i].second,0,-3.8f,yy,(i==0&&!isDemo)?allyAimAng:RandF(-0.8f,0.8f),false);
         f.maxHp+=allyUpgHp; f.hp=f.maxHp; f.bonusDmg=allyUpgDmg; f.speedMult*=allyUpgSpd; f.regen+=allyRegen; f.vel.x*=allyUpgSpd; f.vel.y*=allyUpgSpd; fighters.push_back(f);
     }
-    if (!isDemo) { std::string pe; for (size_t i=0;i<fighters.size();i++) if (!fighters[i].def->pyCode.empty()) { if (!PyVmLoadBall(this,(int)i,fighters[i].def->pyCode,pe)) AddText(fighters[i].pos,"ERR PY",{255,90,90,255}); } }`n    for (size_t i=0;i<enemies.size();i++) {
+    if (!isDemo) { std::string pe; for (size_t i=0;i<fighters.size();i++) if (!fighters[i].def->pyCode.empty()) { if (!PyVmLoadBall(this,(int)i,fighters[i].def->pyCode,pe)) AddText(fighters[i].pos,"ERR PY",{255,90,90,255}); } }
+    for (size_t i=0;i<enemies.size();i++) {
         float yy = enemies.size()>1 ? (-2.8f + 5.6f * (float)i) : 0.0f;
         fighters.push_back(MakeFighter(enemies[i].first,enemies[i].second,1,3.8f,yy,RandF(PI-0.8f,PI+0.8f),false)); if (!isDemo && !fighters.back().def->pyCode.empty()) { std::string pe; if (!PyVmLoadBall(this,(int)fighters.size()-1,fighters.back().def->pyCode,pe)) AddText(fighters.back().pos,"ERR PY",{255,90,90,255}); }
     }

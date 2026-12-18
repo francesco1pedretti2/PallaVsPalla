@@ -308,7 +308,11 @@ void PallaGame::CodeModal() {
 #endif
     float fy = r.y + r.height - 58;
     if (ui.Button({ r.x + 24, fy, 150, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) codeOpen = false;
-    if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {`n        if (codeBuf.find("def on_") != std::string::npos) {`n            std::string pe; if (!PyVmCheckCode(codeBuf, pe)) { codeErr = pe; SND(SFX_KO); return; }`n            editDraft.pyCode = codeBuf; codeOpen = false; codeErr.clear(); SetToast("Script Python 3 salvato!"); SND(SFX_WIN); return;`n        }
+    if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {
+        if (codeBuf.find("def on_") != std::string::npos) {
+            std::string pe; if (!PyVmCheckCode(codeBuf, pe)) { codeErr = pe; SND(SFX_KO); return; }
+            editDraft.pyCode = codeBuf; codeOpen = false; codeErr.clear(); SetToast("Script Python 3 salvato!"); SND(SFX_WIN); return;
+        }
         ParsedBallScript ps = ParseAIScript(codeBuf);
         if (!ps.rules.empty() || !ps.name.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) {
             if (HasKeyLine(codeBuf, "NAME") || HasKeyLine(codeBuf, "NOME")) editDraft.name = ps.name;

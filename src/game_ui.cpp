@@ -57,7 +57,9 @@ static void WriteBallBlock(std::ostream& f, const BallDef& b) {
       << " " << (int)b.accentColor.r << " " << (int)b.accentColor.g << " " << (int)b.accentColor.b << " " << b.pattern << " " << b.trailStyle << " " << b.contactMode << "\n";
     std::string nm = b.name; for (char& c : nm) if (c == '\n' || c == '\r') c = ' ';
     std::string enc; { std::istringstream is(b.customPrompt); std::string l; while (std::getline(is, l)) { while (!l.empty() && l.back() == '\r') l.pop_back(); enc += l + "\x01"; } }
-    std::string pyEnc; for (char c : b.pyCode) { if (c == '\n') pyEnc.push_back('\x02'); else if (c != '\r') pyEnc.push_back(c); }`n    if (!pyEnc.empty()) pyEnc = "#PY#" + pyEnc;`n    f << nm << "\n" << enc << "\n" << SerializeScriptRules(b.scriptRules) << (pyEnc.empty() ? "" : pyEnc + "\n");
+    std::string pyEnc; for (char c : b.pyCode) { if (c == '\n') pyEnc.push_back('\x02'); else if (c != '\r') pyEnc.push_back(c); }
+    if (!pyEnc.empty()) pyEnc = "#PY#" + pyEnc;
+    f << nm << "\n" << enc << "\n" << SerializeScriptRules(b.scriptRules) << (pyEnc.empty() ? "" : pyEnc + "\n");
 }
 static bool ReadBallBlock(std::istream& f, BallDef& b) {
     int rar = 5, r = 34, g = 211, bl = 238, rc = 0; std::string hdr; if (!std::getline(f, hdr)) return false;
@@ -80,7 +82,8 @@ static bool ReadBallBlock(std::istream& f, BallDef& b) {
     b.hp = std::max(50, std::min(2000, b.hp)); b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
     std::getline(f, b.name); std::getline(f, b.customPrompt); for (char& c : b.customPrompt) if (c == '\x01') c = '\n';
     std::string block; for (int k = 0; k < rc; k++) { std::string rl; if (!std::getline(f, rl)) break; block += rl + "\n"; }
-    b.scriptRules = DeserializeScriptRules(block);`n    if (f.peek() == '#') { std::string pyL; std::getline(f, pyL); if (pyL.rfind("#PY#", 0) == 0) { b.pyCode = pyL.substr(4); for (char& c : b.pyCode) if (c == '\x02') c = '\n'; } }
+    b.scriptRules = DeserializeScriptRules(block);
+    if (f.peek() == '#') { std::string pyL; std::getline(f, pyL); if (pyL.rfind("#PY#", 0) == 0) { b.pyCode = pyL.substr(4); for (char& c : b.pyCode) if (c == '\x02') c = '\n'; } }
     ParsedBallScript ps = ParseAIScript(b.customPrompt); if (!ps.chatMsg.empty()) b.desc = ps.chatMsg;
     return true;
 }
