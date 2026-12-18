@@ -1,6 +1,7 @@
 #include "game.hpp"
 #include "render.hpp"
 #include "ui_helpers.hpp"
+#include "py_vm.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -301,13 +302,13 @@ void PallaGame::CodeModal() {
     float ty = box.y + box.height + 30;
     if (ui.Button({ r.x + 24, ty, 130, 36 }, "Copia", Pal::PanelHi, Pal::Text, 14)) { ClipSet(codeBuf); SetToast("Codice copiato!"); }
     if (ui.Button({ r.x + 162, ty, 140, 36 }, "Incolla testo", Pal::PanelHi, Pal::Text, 14)) { std::string c = ClipGet(); if (!c.empty()) { codeBuf = c; codeErr.clear(); } else SetToast("Appunti vuoti"); }
-    if (ui.Button({ r.x + 310, ty, 140, 36 }, "Guida sintassi", Pal::PanelHi, Pal::Gold, 14)) syntaxOpen = true;
+    if (ui.Button({ r.x + 310, ty, 140, 36 }, "Template Py3", Pal::PanelHi, Pal::Gold, 14)) { codeBuf = PyVmStarterTemplate(); codeErr.clear(); }
 #ifdef __ANDROID__
     if (ui.Button({ r.x + 458, ty, 140, 36 }, "Tastiera", Pal::Blue, WHITE, 14)) { nativeTarget = 5; OpenNativeInputDialog("Codice palla", codeBuf); }
 #endif
     float fy = r.y + r.height - 58;
     if (ui.Button({ r.x + 24, fy, 150, 44 }, "Chiudi", Pal::PanelHi, Pal::Text, 16)) codeOpen = false;
-    if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {
+    if (ui.Button({ r.x + r.width - 264, fy, 240, 44 }, "APPLICA ALLA PALLA", Pal::Green, { 6, 30, 18, 255 }, 16)) {`n        if (codeBuf.find("def on_") != std::string::npos) {`n            std::string pe; if (!PyVmCheckCode(codeBuf, pe)) { codeErr = pe; SND(SFX_KO); return; }`n            editDraft.pyCode = codeBuf; codeOpen = false; codeErr.clear(); SetToast("Script Python 3 salvato!"); SND(SFX_WIN); return;`n        }
         ParsedBallScript ps = ParseAIScript(codeBuf);
         if (!ps.rules.empty() || !ps.name.empty() || codeBuf.find_first_not_of(" \n\r\t") == std::string::npos) {
             if (HasKeyLine(codeBuf, "NAME") || HasKeyLine(codeBuf, "NOME")) editDraft.name = ps.name;

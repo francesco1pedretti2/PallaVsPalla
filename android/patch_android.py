@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepara il progetto Raymob per Palla VS Palla 3D + llama.cpp + GGUF (Android 15-17, Galaxy A36)."""
+"""Prepara il progetto Raymob per Palla VS Palla 3D + llama.cpp + PocketPy (Python 3 vero)."""
 import glob, os, re, shutil, subprocess, sys, urllib.request
 
 root = sys.argv[1] if len(sys.argv) > 1 else "android-build"
@@ -15,10 +15,21 @@ for n in names:
 if os.path.exists(os.path.join(cpp_dir, "main.c")):
     os.remove(os.path.join(cpp_dir, "main.c"))
 
-# 2) CMake di Raymob: aggiungi tutti i sorgenti + llama.cpp + 16KB page alignment
+# 2) Scarica PocketPy v2.2.1 (Python 3 vero, ~1.2 MB)
+for fn in ("pocketpy.h", "pocketpy.c"):
+    dst_fn = os.path.join(cpp_dir, fn)
+    if not os.path.exists(dst_fn) or os.path.getsize(dst_fn) < 10_000:
+        url = f"https://github.com/pocketpy/pocketpy/releases/download/v2.2.1/{fn}"
+        print("Scarico PocketPy:", url)
+        try:
+            subprocess.run(["curl", "-L", "--fail", "--retry", "3", "-o", dst_fn, url], check=True)
+        except Exception:
+            urllib.request.urlretrieve(url, dst_fn)
+
+# 3) CMake di Raymob: sorgenti + pocketpy.c (-O3 C11) + llama.cpp (-O3) + 16KB page alignment
 p = os.path.join(cpp_dir, "CMakeLists.txt")
 txt = open(p).read()
-allsrc = " ".join(cpps + cs)
+allsrc = " ".join(cpps + cs + ["pocketpy.c"])
 if "main.cpp" not in txt:
     if "main.c" in txt:
         txt = txt.replace("main.c", allsrc)
@@ -28,7 +39,8 @@ if "main.cpp" not in txt:
 m_lib = re.search(r"add_library\s*\(\s*([^\s)]+)\s+SHARED", txt)
 target_name = m_lib.group(1) if m_lib else "${CMAKE_PROJECT_NAME}"
 
-llama_cmake = f"""
+extra_cmake = f"""
+set_source_files_properties(pocketpy.c PROPERTIES COMPILE_OPTIONS "-std=c11;-O3;-DPK_ENABLE_OS=0;-DPK_ENABLE_THREADS=0")
 include(FetchContent)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
@@ -52,10 +64,10 @@ endforeach()
 target_link_libraries({target_name} llama android)
 """
 
-txt = "set(CMAKE_CXX_STANDARD 17)\nadd_link_options(-Wl,-z,max-page-size=16384)\n" + txt + "\nset_source_files_properties(" + " ".join(cpps) + " PROPERTIES COMPILE_OPTIONS -std=c++17)\n" + llama_cmake
+txt = "set(CMAKE_CXX_STANDARD 17)\nadd_link_options(-Wl,-z,max-page-size=16384)\n" + txt + "\nset_source_files_properties(" + " ".join(cpps) + " PROPERTIES COMPILE_OPTIONS -std=c++17)\n" + extra_cmake
 open(p, "w").write(txt)
 
-# 3) app/build.gradle: solo arm64-v8a (Galaxy A36) + noCompress per model.gguf
+# 4) app/build.gradle: solo arm64-v8a + noCompress per model.gguf
 gp_path = os.path.join(root, "app/build.gradle")
 if os.path.exists(gp_path):
     bg = open(gp_path).read()
@@ -67,7 +79,7 @@ if os.path.exists(gp_path):
         bg = bg.replace("android {", "android {\n    androidResources { noCompress += 'gguf' }", 1)
     open(gp_path, "w").write(bg)
 
-# 4) Scarica modello locale GGUF negli assets dell'APK (~398 MB)
+# 5) Modello locale GGUF negli assets (~398 MB)
 assets_dir = os.path.join(root, "app/src/main/assets")
 os.makedirs(assets_dir, exist_ok=True)
 model_path = os.path.join(assets_dir, "model.gguf")
@@ -76,27 +88,15 @@ if not os.path.exists(model_path) or os.path.getsize(model_path) < 100_000_000:
         "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     ]
-    ok = False
     for u in urls:
         print("Scarico modello AI locale:", u)
         try:
             subprocess.run(["curl", "-L", "--fail", "--retry", "3", "-o", model_path, u], check=True)
-            if os.path.getsize(model_path) > 100_000_000:
-                ok = True
-                break
+            if os.path.getsize(model_path) > 100_000_000: break
         except Exception as e:
-            print("Tentativo curl fallito:", e)
-            try:
-                urllib.request.urlretrieve(u, model_path)
-                if os.path.getsize(model_path) > 100_000_000:
-                    ok = True
-                    break
-            except Exception as e2:
-                print("Tentativo urllib fallito:", e2)
-    if not ok:
-        print("ATTENZIONE: modello GGUF non scaricato durante la build.", file=sys.stderr)
+            print("Tentativo fallito:", e)
 
-# 5) nome app e id
+# 6) nome app e id
 p = os.path.join(root, "gradle.properties")
 out = []
 for l in open(p).read().splitlines():
@@ -105,7 +105,7 @@ for l in open(p).read().splitlines():
     else: out.append(l)
 open(p, "w").write("\n".join(out) + "\n")
 
-# 6) NativeLoader.java + Manifest
+# 7) NativeLoader.java + Manifest (con Bluetooth Android 12-17)
 loaders = glob.glob(os.path.join(root, "app/src/main/java/**/NativeLoader.java"), recursive=True)
 if not loaders:
     print("ATTENZIONE: NativeLoader.java non trovato", file=sys.stderr)
@@ -157,4 +157,4 @@ open(loader, "w").write(txt)
 dst = os.path.join(root, "app/src/main/java/com/pallavspalla/game")
 os.makedirs(dst, exist_ok=True)
 shutil.copy("android/GameUtils.kt", dst)
-print("Patch Android + GGUF completata:", " ".join(cpps + cs))
+print("Patch Android + PocketPy + llama.cpp completata:", allsrc)

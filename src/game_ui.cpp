@@ -1,5 +1,6 @@
 #include "game.hpp"
 #include "local_llm.hpp"
+#include "py_vm.hpp"
 #include "render.hpp"
 #include "ui_helpers.hpp"
 #include <algorithm>
@@ -56,7 +57,7 @@ static void WriteBallBlock(std::ostream& f, const BallDef& b) {
       << " " << (int)b.accentColor.r << " " << (int)b.accentColor.g << " " << (int)b.accentColor.b << " " << b.pattern << " " << b.trailStyle << " " << b.contactMode << "\n";
     std::string nm = b.name; for (char& c : nm) if (c == '\n' || c == '\r') c = ' ';
     std::string enc; { std::istringstream is(b.customPrompt); std::string l; while (std::getline(is, l)) { while (!l.empty() && l.back() == '\r') l.pop_back(); enc += l + "\x01"; } }
-    f << nm << "\n" << enc << "\n" << SerializeScriptRules(b.scriptRules);
+    std::string pyEnc; for (char c : b.pyCode) { if (c == '\n') pyEnc.push_back('\x02'); else if (c != '\r') pyEnc.push_back(c); }`n    if (!pyEnc.empty()) pyEnc = "#PY#" + pyEnc;`n    f << nm << "\n" << enc << "\n" << SerializeScriptRules(b.scriptRules) << (pyEnc.empty() ? "" : pyEnc + "\n");
 }
 static bool ReadBallBlock(std::istream& f, BallDef& b) {
     int rar = 5, r = 34, g = 211, bl = 238, rc = 0; std::string hdr; if (!std::getline(f, hdr)) return false;
@@ -79,7 +80,7 @@ static bool ReadBallBlock(std::istream& f, BallDef& b) {
     b.hp = std::max(50, std::min(2000, b.hp)); b.rarity = (Rarity)std::max(0, std::min(5, rar)); b.color = { (unsigned char)r, (unsigned char)g, (unsigned char)bl, 255 };
     std::getline(f, b.name); std::getline(f, b.customPrompt); for (char& c : b.customPrompt) if (c == '\x01') c = '\n';
     std::string block; for (int k = 0; k < rc; k++) { std::string rl; if (!std::getline(f, rl)) break; block += rl + "\n"; }
-    b.scriptRules = DeserializeScriptRules(block);
+    b.scriptRules = DeserializeScriptRules(block);`n    if (f.peek() == '#') { std::string pyL; std::getline(f, pyL); if (pyL.rfind("#PY#", 0) == 0) { b.pyCode = pyL.substr(4); for (char& c : b.pyCode) if (c == '\x02') c = '\n'; } }
     ParsedBallScript ps = ParseAIScript(b.customPrompt); if (!ps.chatMsg.empty()) b.desc = ps.chatMsg;
     return true;
 }
@@ -106,7 +107,7 @@ void PallaGame::LoadEdits() {
         for (auto& b : GetBallCatalog()) if (!b.isCustom && b.id == e.id) {
             b.name = e.name; b.rarity = e.rarity; b.color = e.color; b.accentColor = e.accentColor; b.pattern = e.pattern; b.trailStyle = e.trailStyle; b.contactMode = e.contactMode;
             b.hp = e.hp; b.dmg = e.dmg; b.speedMult = e.speedMult; b.baseRadius = e.baseRadius;
-            b.visualStyle = e.visualStyle; b.scriptRules = e.scriptRules; b.regen = e.regen; b.shield = e.shield; b.reflect = e.reflect; b.lifesteal = e.lifesteal; b.power = e.power; if (!e.desc.empty()) b.desc = e.desc; editedIds.insert(b.id);
+            b.visualStyle = e.visualStyle; b.scriptRules = e.scriptRules; b.pyCode = e.pyCode; b.regen = e.regen; b.shield = e.shield; b.reflect = e.reflect; b.lifesteal = e.lifesteal; b.power = e.power; if (!e.desc.empty()) b.desc = e.desc; editedIds.insert(b.id);
         }
     }
 }
@@ -137,7 +138,7 @@ void PallaGame::Init(const std::string& dataDir) {
     for (const auto& b : db) BuildSprite(&b);
 }
 void PallaGame::Shutdown() {
-    StopRate(); AiCancel(); if (aiThread.joinable()) aiThread.join(); LocalLlmShutdown();
+    StopRate(); AiCancel(); if (aiThread.joinable()) aiThread.join(); LocalLlmShutdown(); PyVmShutdown();
     for (auto& kv : sprites) UnloadRenderTexture(kv.second);
     sprites.clear(); if (previewTex.id > 0) UnloadRenderTexture(previewTex);
     ui.Unload(); Audio_Unload(&audio);

@@ -26,7 +26,7 @@ struct BallDef {
     int pattern=0, trailStyle=0, contactMode=0;
     int hp=100, dmg=8;
     float speedMult=1.0f, baseRadius=1.15f; std::string visualStyle="none";
-    bool isCustom=false; std::string customPrompt; std::vector<ScriptRule> scriptRules; std::string desc;
+    bool isCustom=false; std::string customPrompt; std::vector<ScriptRule> scriptRules; std::string pyCode; std::string desc;
     float power=1.0f;
     bool isDummy=false;
     bool frozen=false;
@@ -80,7 +80,7 @@ public:
     void Update(float dt, const GameAudio* audio, bool soundOn);
     std::vector<Vector2> ComputeBounceRay(Vector2 start, float angle, int bounces) const;
     void UpdateFx(float dt);
-    void BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire, const GameAudio* audio, bool soundOn);
+    void BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire, const GameAudio* audio, bool soundOn); void ExecRuleDirect(int idx, const ScriptRule& r, int otherIdx, const GameAudio* audio, bool soundOn) { ExecuteVmRule(idx, r, otherIdx, audio, soundOn); }
 private:
     Fighter MakeFighter(const BallDef* def, const BallDef* fused, int team, float x, float y, float ang, bool minion);
     int NearestEnemy(int idx) const;

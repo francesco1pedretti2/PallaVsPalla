@@ -106,7 +106,7 @@ inline void ApplyDraftTo(BallDef& dst, const BallDef& src) {
     dst.hp = ClampI(src.hp, 50, 2000); dst.dmg = ClampI(src.dmg, 0, 500);
     dst.speedMult = ClampF(src.speedMult, 0.2f, 5.0f); dst.baseRadius = ClampF(src.baseRadius, 0.3f, 3.5f);
     dst.power = ClampF(src.power, 0.2f, 5.0f); dst.regen = ClampF(src.regen, 0.0f, 200.0f); dst.shield = ClampI(src.shield, 0, 5000); dst.reflect = ClampI(src.reflect, 0, 500); dst.lifesteal = ClampF(src.lifesteal, 0.0f, 200.0f);
-    dst.visualStyle = src.visualStyle.empty() ? "none" : src.visualStyle; dst.desc = src.desc; dst.scriptRules = src.scriptRules;
+    dst.visualStyle = src.visualStyle.empty() ? "none" : src.visualStyle; dst.desc = src.desc; dst.scriptRules = src.scriptRules; dst.pyCode = src.pyCode;
     if (dst.isCustom) dst.customPrompt = ScriptText(dst);
 }
 #endif

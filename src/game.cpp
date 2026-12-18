@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "py_vm.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -219,15 +220,15 @@ void ArenaMatch::Init(const std::vector<std::pair<const BallDef*, const BallDef*
     for (float& wf : wallFlash) wf=0;
     fighters.clear(); fighters.reserve(64); projectiles.clear(); hazards.clear(); lasers.clear(); contBeams.clear();
     blackHoles.clear(); tempWalls.clear(); timeFields.clear(); gravFields.clear();
-    particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear();
+    particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear(); if (!isDemo) PyVmResetMatch(this);
     for (size_t i=0;i<allies.size();i++) {
         float yy = allies.size()>1 ? (-2.8f + 5.6f * (float)i) : 0.0f;
         Fighter f=MakeFighter(allies[i].first,allies[i].second,0,-3.8f,yy,(i==0&&!isDemo)?allyAimAng:RandF(-0.8f,0.8f),false);
         f.maxHp+=allyUpgHp; f.hp=f.maxHp; f.bonusDmg=allyUpgDmg; f.speedMult*=allyUpgSpd; f.regen+=allyRegen; f.vel.x*=allyUpgSpd; f.vel.y*=allyUpgSpd; fighters.push_back(f);
     }
-    for (size_t i=0;i<enemies.size();i++) {
+    if (!isDemo) { std::string pe; for (size_t i=0;i<fighters.size();i++) if (!fighters[i].def->pyCode.empty()) { if (!PyVmLoadBall(this,(int)i,fighters[i].def->pyCode,pe)) AddText(fighters[i].pos,"ERR PY",{255,90,90,255}); } }`n    for (size_t i=0;i<enemies.size();i++) {
         float yy = enemies.size()>1 ? (-2.8f + 5.6f * (float)i) : 0.0f;
-        fighters.push_back(MakeFighter(enemies[i].first,enemies[i].second,1,3.8f,yy,RandF(PI-0.8f,PI+0.8f),false));
+        fighters.push_back(MakeFighter(enemies[i].first,enemies[i].second,1,3.8f,yy,RandF(PI-0.8f,PI+0.8f),false)); if (!isDemo && !fighters.back().def->pyCode.empty()) { std::string pe; if (!PyVmLoadBall(this,(int)fighters.size()-1,fighters.back().def->pyCode,pe)) AddText(fighters.back().pos,"ERR PY",{255,90,90,255}); }
     }
 }
 
@@ -289,14 +290,14 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
     int dmg=std::max(1,(int)roundf(amount*pw*(suddenDeath?1.5f:1.0f)*dmgMul));
     if (!ignoreShield && target.shield>0) {
         int abs=std::min(target.shield,dmg); target.shield-=abs; dmg-=abs;
-        if (target.shield==0) TriggerVmEvent(targetIdx, VmTrig::ON_SHIELD_BREAK, attackerIdx, audio, soundOn);
+        if (target.shield==0) { TriggerVmEvent(targetIdx, VmTrig::ON_SHIELD_BREAK, attackerIdx, audio, soundOn); if (!demo) PyVmCall(this,targetIdx,"on_shield_break",attackerIdx,0,audio,soundOn); }
         if (dmg<=0) { AddText(target.pos,"SCUDO!",{34,211,238,255}); return; }
     }
     target.hp=std::max(0,target.hp-dmg); target.hurtCount++; target.hitFlash=0.13f; target.sqX=1.20f; target.sqY=0.82f;
     SpawnParticles(target.pos,target.def->color,heavy?12:7,6.0f); char buf[32]; std::snprintf(buf,32,"-%d",dmg);
     AddText({target.pos.x+RandF(-0.4f,0.4f),target.pos.y},label?label:buf,{255,105,125,255});
     if (!demo) { if (heavy) { hitstop=std::max(hitstop,0.035f); shake=std::max(shake,0.22f); Audio_Play(audio,SFX_CRIT,soundOn); } else Audio_Play(audio,SFX_HIT,soundOn); }
-    if (target.hp>0) TriggerVmEvent(targetIdx, VmTrig::ON_HURT, attackerIdx, audio, soundOn);
+    if (target.hp>0) { TriggerVmEvent(targetIdx, VmTrig::ON_HURT, attackerIdx, audio, soundOn); if (!demo) PyVmCall(this,targetIdx,"on_hurt",attackerIdx,0,audio,soundOn); }
     if (target.customReflect>0 && attackerIdx>=0 && attackerIdx!=targetIdx && fighters[attackerIdx].hp>0) {
         fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-target.customReflect);
         std::snprintf(buf,32,"-%d RIFL!",target.customReflect); AddText(fighters[attackerIdx].pos,buf,{250,204,21,255});
@@ -308,7 +309,7 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
     if (target.hp<=0) {
         SpawnParticles(target.pos,WHITE,28,8.0f); shockwaves.push_back({target.pos,0.5f,3.4f,target.def->color,0.45f,0.45f});
         if (!demo) { shake=0.36f; Audio_Play(audio,SFX_KO,soundOn); }
-        if (attackerIdx>=0&&attackerIdx<(int)fighters.size()&&fighters[attackerIdx].hp>0) TriggerVmEvent(attackerIdx,VmTrig::ON_KILL,targetIdx,audio,soundOn);
+        if (attackerIdx>=0&&attackerIdx<(int)fighters.size()&&fighters[attackerIdx].hp>0) { TriggerVmEvent(attackerIdx,VmTrig::ON_KILL,targetIdx,audio,soundOn); if (!demo) PyVmCall(this,attackerIdx,"on_kill",targetIdx,0,audio,soundOn); }
     }
 }
 
@@ -529,7 +530,7 @@ void ArenaMatch::RunWallAbility(int idx, const BallDef* bdef, const GameAudio* a
 void ArenaMatch::OnWallBounce(int idx, const GameAudio* audio, bool soundOn) {
     if (!demo) Audio_Play(audio,SFX_BOUNCE,soundOn);
     fighters[idx].bounceCount++;
-    TriggerVmEvent(idx, VmTrig::ON_WALL, -1, audio, soundOn);
+    TriggerVmEvent(idx, VmTrig::ON_WALL, -1, audio, soundOn); if (!demo) PyVmCall(this,idx,"on_wall",-1,0,audio,soundOn);
 }
 
 void ArenaMatch::CheckOrbitHits(int idx, float dist, int dmg, int count, int slotBase, const GameAudio* audio, bool soundOn) {
@@ -553,7 +554,7 @@ void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool
     if (atk.dashBoost>0) { dmg+=6; heavy=true; atk.dashBoost=0; }
     if (NoContactBall(*atk.def)||(atk.fusedDef&&NoContactBall(*atk.fusedDef))) dmg=0;
     if (dmg>0) Damage(defIdx,dmg,atkIdx,nullptr,heavy,false,audio,soundOn);
-    TriggerVmEvent(atkIdx,VmTrig::ON_HIT,defIdx,audio,soundOn);
+    TriggerVmEvent(atkIdx,VmTrig::ON_HIT,defIdx,audio,soundOn); if (!demo) PyVmCall(this,atkIdx,"on_hit",defIdx,0,audio,soundOn);
 }
 
 void ArenaMatch::RunTickAbility(int idx, const BallDef* bdef, float& timer, float dt, int tIdx, const GameAudio* audio, bool soundOn) {
@@ -609,7 +610,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         auto& f=fighters[idx]; if (f.hp<=0) continue;
         if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }
         float fdt=dt*getTS(f.team);
-        if (!f.startDone) { f.startDone=true; TriggerVmEvent((int)idx,VmTrig::ON_START,-1,audio,soundOn); }
+        if (!f.startDone) { f.startDone=true; TriggerVmEvent((int)idx,VmTrig::ON_START,-1,audio,soundOn); if (!demo) PyVmCall(this,(int)idx,"on_start",-1,0,audio,soundOn); }
         size_t rn=f.runtimeRules.size();
         for (size_t ri=0;ri<rn;ri++) {
             const ScriptRule r=f.runtimeRules[ri];
@@ -654,7 +655,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         }
         f.angle+=fdt*((f.def->visualStyle=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
         RunTickAbility((int)idx,f.def,f.timerA,fdt,tIdx,audio,soundOn);
-        if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn);
+        if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn); if (!demo) PyVmCall(this,(int)idx,"on_update",tIdx,fdt,audio,soundOn);
     }
     for (int i=(int)blackHoles.size()-1;i>=0;i--) {
         auto& bh=blackHoles[i]; bh.life-=dt; bh.tick-=dt; if (bh.life<=0) { blackHoles.erase(blackHoles.begin()+i); continue; }
@@ -702,7 +703,7 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
                 for (int k=0;k<(int)fighters.size();k++) if (k!=j&&fighters[k].team!=p.team&&fighters[k].hp>0&&hypotf(fighters[k].pos.x-p.pos.x,fighters[k].pos.y-p.pos.y)<p.explodeRad) Damage(k,std::max(2,p.dmg/2),p.ownerIdx,nullptr,false,false,audio,soundOn);
                 if (!demo) Audio_Play(audio,SFX_BOOM,soundOn);
             }
-            if (p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) TriggerVmEvent(p.ownerIdx, VmTrig::ON_PROJ_HIT, j, audio, soundOn);
+            if (p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) { TriggerVmEvent(p.ownerIdx, VmTrig::ON_PROJ_HIT, j, audio, soundOn); if (!demo) PyVmCall(this,p.ownerIdx,"on_proj_hit",j,0,audio,soundOn); }
             if (!p.pierce) { hit=true; break; }
         }
         if (hit||p.life<=0||p.pos.x<bounds.x-0.5f||p.pos.x>bounds.x+bounds.width+0.5f||p.pos.y<bounds.y-0.5f||p.pos.y>bounds.y+bounds.height+0.5f) projectiles.erase(projectiles.begin()+i);

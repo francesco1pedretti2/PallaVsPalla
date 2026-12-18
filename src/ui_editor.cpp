@@ -1,6 +1,7 @@
 #include "game.hpp"
 #include "render.hpp"
 #include "ui_helpers.hpp"
+#include "py_vm.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -214,7 +215,7 @@ void PallaGame::ScreenEdit() {
         if (del >= 0) editDraft.scriptRules.erase(editDraft.scriptRules.begin() + del);
     }
 
-    if (editBuiltin && editTarget && editedIds.count(editTarget->id) && ui.Button({ lx, by, lw, 46 }, "Ripristina originale", { 90, 40, 30, 255 }, Pal::Text, 15)) { ResetEdit(); return; }
+    if (ui.Button({ lx, by - 44, lw, 36 }, editDraft.pyCode.empty() ? "SCRIVI PYTHON 3 (VERO)" : "MODIFICA PYTHON 3 (ATTIVO!)", editDraft.pyCode.empty() ? Pal::PanelHi : Pal::Blue, editDraft.pyCode.empty() ? Pal::Cyan : WHITE, 14)) { codePython = true; codeBuf = editDraft.pyCode.empty() ? std::string(PyVmStarterTemplate()) : editDraft.pyCode; codeErr.clear(); codeOpen = true; SND(SFX_CLICK); }`n    if (editBuiltin && editTarget && editedIds.count(editTarget->id) && ui.Button({ lx, by, lw, 46 }, "Ripristina originale", { 90, 40, 30, 255 }, Pal::Text, 15)) { ResetEdit(); return; }
     float w3 = (rw - 24) / 3.0f;
     if (ui.Button({ rx, by, w3, 46 }, "PROVA", { 26, 110, 78, 255 }, WHITE, 19)) { StartTraining(editDraft, GameState::EDIT); return; }
     if (ui.Button({ rx + w3 + 12, by, w3, 46 }, "MODIFICA CON AI", Pal::Purple, WHITE, 16.5f)) { OpenAiForEdit(); return; }
