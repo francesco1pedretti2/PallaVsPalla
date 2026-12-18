@@ -250,7 +250,7 @@ static std::vector<std::string> RankModels(const JV& root, int mode) {
         const JV* nm = m.Get("name"); if (!nm || nm->t != JV::Str) continue;
         std::string name = nm->s; if (name.rfind("models/", 0) == 0) name = name.substr(7);
         std::string low = Lower(name);
-        if (low.rfind("gemini-", 0) != 0 || !Has(low, "flash")) continue;
+        if (low.rfind("gemini-", 0) != 0 || (!Has(low, "flash") && !Has(low, "helium"))) continue;
         static const char* bad[] = { "image", "tts", "live", "audio", "embedding", "robotics", "native", "computer", "imagen", "veo", "vision", "learnlm", "thinking" };
         bool skip = false; for (const char* b : bad) if (Has(low, b)) skip = true; if (skip) continue;
         const JV* meth = m.Get("supportedGenerationMethods"); bool gen = false;
@@ -340,12 +340,12 @@ static std::string BuildBody(const std::vector<std::pair<bool, std::string>>& tu
 }
 
 static std::vector<int> ThinkOrder(const std::string& model, int mode) {
+    (void)mode;
     std::string l = Lower(model);
     if (l.rfind("gemini-2.5", 0) == 0) return { 1, 0 };
-    if (Has(l, "3.5-flash-lite") || Has(l, "lite")) return { 2, 3, 0 };
-    if (Has(l, "3.7")) return { 3, 0 };
-    if (mode == 1) return { 2, 3, 0, 1 };
-    return { 2, 3, 0 };
+    if (Has(l, "3.5-flash-lite") || Has(l, "lite") || Has(l, "helium") || Has(l, "3.6")) return { 2, 3, 0 };
+    if (Has(l, "3.7") || Has(l, "3.8")) return { 3, 0 };
+    return { 3, 2, 0 };
 }
 static bool ThinkErr(const std::string& msg) {
     std::string l = Lower(msg);
@@ -550,13 +550,13 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
     { std::string cached = AiGetModel(); if (!cached.empty()) cands.push_back(cached); }
     if (mode == 0) {
         cands.push_back("gemini-3.5-flash-lite");
+        cands.push_back("gemini-helium");
         cands.push_back("gemini-flash-lite-latest");
-        cands.push_back("gemini-3.8-flash");
     } else {
+        cands.push_back("gemini-helium");
+        cands.push_back("gemini-3.5-flash-lite");
         cands.push_back("gemini-3.8-flash");
         cands.push_back("gemini-3.7-flash");
-        cands.push_back("gemini-3.5-flash-lite");
-        cands.push_back("gemini-flash-latest");
     }
     std::string lastErr = "nessun modello disponibile"; int attempts = 0;
     auto cancelled = [&]() { if (!g_cancel.load()) return false; R.cancelled = true; R.error = "Annullato"; return true; };
@@ -575,8 +575,9 @@ AiResult GeminiGenerate(const std::string& apiKeyRaw, const std::vector<ChatTurn
                 HttpResp h = HttpCallPlat("POST", "/v1beta/models/" + model + ":generateContent", key, BuildBody(turns, curScript, think));
                 R.status = h.status; if (cancelled()) return R;
                 if (h.status == 0) {
-                    if (retry == 0) { SleepMs(300); continue; }
-                    R.error = NetErrText(h.err); return R;
+                    lastErr = NetErrText(h.err);
+                    if (model == AiGetModel()) AiForgetModel();
+                    modelDone = true; break;
                 }
                 if (h.status == 200) {
                     std::string text, why;
