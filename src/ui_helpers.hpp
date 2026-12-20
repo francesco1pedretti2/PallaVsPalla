@@ -41,26 +41,18 @@ inline Rarity SuggestRarity(float wr) {
 }
 inline char TierLetter(float wr) { return wr >= 0.65f ? 'S' : (wr >= 0.57f ? 'A' : (wr >= 0.50f ? 'B' : (wr >= 0.43f ? 'C' : 'D'))); }
 inline Color TierColor(char t) {
-    switch (t) {
-        case 'S': return Pal::Gold;
-        case 'A': return Pal::Green;
-        case 'B': return Pal::Cyan;
-        case 'C': return Pal::Orange;
-        default: return Pal::Red;
-    }
+    switch (t) { case 'S': return Pal::Gold; case 'A': return Pal::Green; case 'B': return Pal::Cyan; case 'C': return Pal::Orange; default: return Pal::Red; }
 }
 
 inline const char* kMutName[8] = { "Nessuno", "Lento", "Giganti", "Ostacoli", "Danno x2", "Vita 1/2", "Veloce", "Caos" };
-inline const char* kMutTip[8] = { "Partita normale", "Il tempo scorre al 60%", "Tutte le palle giganti", "Pilastri nell'arena", "Danno raddoppiato", "Metà vita", "Velocità 1.5x", "Mutatore casuale a round" };
+inline const char* kMutTip[8] = { "Partita normale", "Tempo al 60%", "Palle giganti", "Pilastri in arena", "Danno doppio", "Metà vita", "Velocità 1.5x", "Mutatore casuale" };
 
-inline const char* kModeName[9] = { "1 vs 1 Classico", "2 vs 2 Squadre", "Fusion Mode", "1v1 Classificata", "Torneo Upgrade", "Sasso Carta Forbice", "Sopravvivenza", "Boss: Titano", "Brawl Arena" };
-inline const char* kModeDesc[9] = { "Duello 3D classico. Vince chi vince 2 round su 3.", "Tu + alleato contro 2 nemici.", "Fondi 2 palle e usa entrambe le abilità.",
-                                    "Classificata: +30 RP vittoria, -15 sconfitta.", "Potenziamenti permanenti dopo ogni round.", "Mini-duello RPS per +25 HP e +2 DMG.",
-                                    "Ondate infinite sempre più forti.", "Affronta il Boss Titano da 900 HP!", "Muovi TU la palla come un brawler e spara!" };
-inline const char* kModeTag[9] = { "1v1", "2v2", "FUSE", "RANK", "UPG", "RPS", "WAVE", "BOSS", "BRAWL" };
+inline const char* kModeName[7] = { "1 vs 1 Classico", "2 vs 2 Squadre", "Fusion Mode", "1v1 Classificata", "Torneo Upgrade", "Boss: Titano", "Sopravvivenza" };
+inline const char* kModeDesc[7] = { "Duello 3D al meglio di 3 round.", "Tu + alleato contro 2 nemici.", "Fondi 2 palle e unisci i poteri.", "Classificata: +30 RP / -15 RP.", "Potenziamenti fissi dopo ogni round.", "Abbatti il Titano da 900 HP!", "Brawl Stars Showdown: 10 palle, cubi, cespugli e gas!" };
+inline const char* kModeTag[7] = { "1v1", "2v2", "FUSE", "RANK", "UPG", "BOSS", "SHOW" };
 inline Color ModeAccent(int i) {
-    const Color a[9] = { Pal::Cyan, Pal::Blue, Pal::Purple, Pal::Gold, Pal::Orange, Pal::Pink, Pal::Green, Pal::Red, { 56, 232, 180, 255 } };
-    return a[i % 9];
+    const Color a[7] = { Pal::Cyan, Pal::Blue, Pal::Purple, Pal::Gold, Pal::Orange, Pal::Red, Pal::Green };
+    return a[i % 7];
 }
 
 inline bool HasKeyLine(const std::string& text, const char* key) {

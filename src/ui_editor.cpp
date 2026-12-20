@@ -353,7 +353,7 @@ void PallaGame::ApplySuggestedRarities() {
 }
 void PallaGame::ScreenTier() {
     DrawRectangleGradientH(0, 0, (int)std::ceil(W), (int)std::ceil(H), { 5, 8, 18, 170 }, { 5, 8, 18, 70 });
-    TopBar("", true); Rail();
+    TopBar(); Rail();
     float cx = 236, cw = W - cx - 16; bool running = rateRunning.load() && rateKind.load() == 1;
     ui.Text("CLASSIFICA DI POTENZA", cx, 74, 24, Pal::Gold, true);
     ui.Text("Ogni palla affronta 14 avversari casuali.", cx, 104, 13.5f, Pal::Muted);

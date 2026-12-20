@@ -8,8 +8,6 @@
 #include <cstring>
 #include <deque>
 #include <set>
-#include <fstream>
-#include <sstream>
 #ifndef PI
 #define PI 3.14159265358979323846f
 #endif
@@ -24,152 +22,76 @@ std::deque<BallDef>& GetBallCatalog() {
             if (rules && rules[0]) b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules;
             db.push_back(b);
         };
-        addS("blade","Palla Lama",Rarity::Raro,{56,189,248,255},6,"Lame 3D orbitano attorno a te; nuove lame ogni 3.5s.","blade",1,
-            "RULE: trig=ON_START act=ORBIT_SAW cnt=\"2\" once=\"1\"\nRULE: trig=EVERY act=ORBIT_SAW int=\"3.5\" cond=\"blades<8\" cnt=\"1\"\n");
-        addS("vampire","Palla Vampiro",Rarity::Raro,{210,38,56,255},9,"Zanne assetate: ti curi del 55% del danno inflitto.","none",1,"",55.0f,0);
-        addS("spider","Palla Ragno",Rarity::Raro,{95,110,130,255},9,"Sui muri piazza ragnatele che rallentano e feriscono.","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"web\" x=\"x\" y=\"y\" rad=\"1.45\" dur=\"6.5\"\n");
-        addS("mg","Mitragliatrice",Rarity::Raro,{40,195,95,255},5,"Torretta 3D rotante: spara raffiche verso il nemico.","mg",2,
-            "RULE: trig=EVERY act=PROJ int=\"0.46\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\n");
-        addS("zone","Palla Zona",Rarity::Raro,{139,92,246,255},9,"Aura viola che brucia costantemente i nemici vicini.","zone",2,
-            "RULE: trig=EVERY act=SHOCKWAVE int=\"0.45\" amt=\"8\" rad=\"r*3.1\"\n");
-        addS("electric","Palla Elettrica",Rarity::Raro,{250,204,21,255},8,"Gli impatti folgorano e bloccano il nemico sul posto.","none",1,
-            "RULE: trig=ON_HIT act=STUN dur=\"0.65\"\n");
-        addS("cell","Palla Cellula",Rarity::Raro,{74,222,128,255},7,"Cresce col tempo e si divide in 2 mini-cellule.","none",1,
-            "RULE: trig=EVERY act=ADD_STAT int=\"0.5\" cond=\"r<1.65\" str=\"r\" amt=\"0.02\"\nRULE: trig=WHEN act=SPAWN_MINION cond=\"hppct<=45\" cnt=\"2\" amt=\"28\" once=\"1\"\n");
-        addS("charge","Palla Carica",Rarity::Raro,{244,63,94,255},4,"Più aspetti tra i colpi, più il prossimo urto esplode!","none",1,
-            "RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"1\" once=\"1\"\nRULE: trig=EVERY act=SET_VAR int=\"1.2\" cond=\"v0<5\" var=\"0\" amt=\"v0+1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0*3\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"1\"\n");
-        addS("burst","Palla Scatto",Rarity::Raro,{251,146,60,255},9,"Scatta a doppia velocità potenziando l'urto.","none",1,
-            "RULE: trig=EVERY act=DASH int=\"2.8\" ang=\"atan2(vy,vx)\" spd=\"14.5\"\n");
-        addS("bow","Palla Arco",Rarity::SuperRaro,{163,230,53,255},7,"Scocca frecce veloci che rimbalzano sui muri.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"8\" ang=\"angle\" spd=\"15\" rad=\"0.22\" bnc=\"2\"\n");
-        addS("bigspike","Grandi Spuntoni",Rarity::SuperRaro,{148,163,184,255},7,"Ogni rimbalzo pianta grossi spuntoni lungo le pareti.","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"spike\" x=\"x\" y=\"y\" amt=\"9\" rad=\"0.85\" dur=\"8\"\n");
-        addS("electroking","Re Elettrico",Rarity::SuperRaro,{56,189,248,255},7,"Sui muri genera griglie elettriche ad alto voltaggio.","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"rail\" x=\"x\" y=\"y\" amt=\"7\" dur=\"3.2\"\n");
-        addS("hook","Palla Uncino",Rarity::SuperRaro,{192,132,252,255},8,"Lancia un uncino che strattona verso di te il nemico.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"12\" ang=\"angle\" spd=\"16.5\" rad=\"0.36\" str=\"hook\"\n");
-        addS("range","Palla Campo",Rarity::SuperRaro,{45,212,191,255},6,"Onda d'urto espansiva che colpisce a medio raggio.","range",2,
-            "RULE: trig=EVERY act=SHOCKWAVE int=\"1.15\" amt=\"14\" rad=\"5.2\"\n");
-        addS("frost","Palla Gelo",Rarity::SuperRaro,{125,211,252,255},8,"Lascia scie glaciali che congelano e rallentano.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.15\" str=\"frost\" x=\"x\" y=\"y\" rad=\"1.05\" dur=\"4\"\n");
-        addS("acid","Palla Acido",Rarity::SuperRaro,{132,204,22,255},7,"Sputa pozze d'acido corrosive sul pavimento.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"acid\" x=\"rand(-5.5,5.5)\" y=\"rand(-5.5,5.5)\" rad=\"1.20\" dur=\"6\"\n");
-        addS("ray","Palla Raggio",Rarity::SuperRaro,{248,113,113,255},6,"Piazza torrette rapide che sparano laser continui.","ray",2,
-            "RULE: trig=EVERY act=SPAWN_TURRET int=\"3.0\" amt=\"5\" dur=\"7\"\n");
-        addS("slime","Palla Slime",Rarity::SuperRaro,{52,211,153,255},6,"Lascia slime rimbalzanti che rallentano i nemici.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.15\" str=\"slime\" x=\"x\" y=\"y\" rad=\"0.82\" dur=\"5.5\"\n");
-        addS("axe","Palla Ascia",Rarity::Epico,{249,115,22,255},8,"Ascia 3D rotante potente; gira 2x veloce sotto 50% HP!","axe",1,"");
-        addS("thief","Palla Ladro",Rarity::Epico,{75,85,105,255},6,"Lancia pugnali mirati; raddoppia cadenza sotto 50% HP.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"0.85\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\nRULE: trig=EVERY act=PROJ int=\"0.85\" cond=\"hppct<50\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\n");
-        addS("laser","Palla Laser",Rarity::Epico,{6,182,212,255},5,"Ogni rimbalzo traccia un raggio laser 3D nell'arena.","none",2,
-            "RULE: trig=ON_WALL act=LASER amt=\"9\" ang=\"angle\"\n");
-        addS("dice","Palla Dado",Rarity::Epico,{215,225,240,255},7,"Lascia dadi (1-6) che esplodono al contatto.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"dice\" x=\"x\" y=\"y\" amt=\"floor(rand(1,7))\" rad=\"0.80\" dur=\"7.5\"\n");
-        addS("snake","Palla Serpente",Rarity::Epico,{16,185,129,255},10,"Fa crescere una coda 3D articolata che ferisce i nemici.","snake",1,"");
-        addS("bomb","Palla Bomba",Rarity::Epico,{55,65,85,255},12,"Piazza bombe a miccia ad ampio raggio ad alto danno.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.8\" str=\"bomb\" x=\"x\" y=\"y\" amt=\"17\" rad=\"0.60\" dur=\"1.2\"\n");
-        addS("shuriken","Palla Shuriken",Rarity::Epico,{99,102,241,255},9,"Scaglia shuriken affilati che rimbalzano sulle pareti.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.28\" bnc=\"2\"\n");
-        addS("cactus","Palla Cactus",Rarity::Epico,{101,163,13,255},7,"Semina trappole spinose e riflette danni al contatto.","cactus",2,
-            "RULE: trig=EVERY act=HAZARD int=\"2.0\" str=\"cactus\" x=\"x\" y=\"y\" amt=\"9\" rad=\"0.70\" dur=\"7.5\"\n",0.0f,3);
-        addS("poisonspike","Spina Veleno",Rarity::Epico,{168,85,247,255},6,"Piazza spine velenose sui muri con danno nel tempo.","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"pspike\" x=\"x\" y=\"y\" amt=\"6\" rad=\"0.80\" dur=\"8\"\n");
-        addS("icecone","Cono Ghiaccio",Rarity::Mitico,{96,165,250,255},8,"Sgancia bombe glaciali che esplodono in 6 schegge.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.8\" str=\"icebomb\" x=\"x\" y=\"y\" amt=\"17\" rad=\"0.60\" dur=\"1.2\"\n");
-        addS("cannon","Palla Cannone",Rarity::Mitico,{71,85,105,255},7,"Sui muri piazza cannoni 3D automatici a palle pesanti.","cannon",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"cannon\" x=\"x\" y=\"y\" rad=\"0.68\" dur=\"7\"\n");
-        addS("virus","Palla Virus",Rarity::Mitico,{192,38,211,255},7,"Contatto infettivo: applica un virus velenoso.","none",1,
-            "RULE: trig=ON_HIT act=POISON amt=\"4\" dur=\"4\"\n");
-        addS("apple","Palla Mela",Rarity::Mitico,{239,68,68,255},7,"Lancia mele: feriscono i nemici e ti curano.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.35\" amt=\"9\" ang=\"angle\" spd=\"13.5\" rad=\"0.28\" str=\"heal\"\n");
-        addS("wdc","Palla WDC",Rarity::Mitico,{234,179,8,255},7,"Evoca celle numerate (1-9) con danno casuale.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"2.0\" str=\"wdc\" x=\"rand(-5.2,5.2)\" y=\"rand(-5.2,5.2)\" amt=\"floor(rand(1,10))\" rad=\"0.95\" dur=\"7\"\n");
-        addS("spear","Palla Lancia",Rarity::Mitico,{226,232,240,255},9,"Lunga lancia 3D rotante che trafigge e respinge.","spear",1,"");
-        addS("reforge","Palla Forgia",Rarity::Mitico,{217,119,6,255},8,"Sui muri potenzia le sue lame/danni sempre di più.","none",1,
-            "RULE: trig=ON_WALL act=ADD_STAT str=\"dmg\" amt=\"2\"\nRULE: trig=ON_WALL act=ORBIT_SAW cnt=\"1\" cond=\"blades<8\"\n");
-        addS("conductor","Conduttore",Rarity::Mitico,{245,158,11,255},8,"Traccia binari ad alta tensione che folgorano l'arena.","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"rail\" x=\"x\" y=\"y\" amt=\"7\" dur=\"3.2\"\n");
-        addS("shackles","Palla Catene",Rarity::Mitico,{255,50,105,255},8,"Evoca trappole di catene che STORDISCONO e schiacciano!","shackles",2,
-            "RULE: trig=EVERY act=HAZARD int=\"2.2\" str=\"shackle\" x=\"ex\" y=\"ey\" amt=\"14\" rad=\"1.05\" dur=\"4.5\"\n");
-        addS("fibonacci","Palla Fibonacci",Rarity::Leggendario,{234,179,8,255},6,"Il danno scala con Fibonacci (3, 5, 8, 13, 21, 34...).","none",2,
-            "RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"3\" once=\"1\"\nRULE: trig=ON_START act=SET_VAR var=\"1\" amt=\"5\" once=\"1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0\"\nRULE: trig=ON_HIT act=SET_VAR var=\"2\" amt=\"min(55,v0+v1)\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"v1\"\nRULE: trig=ON_HIT act=SET_VAR var=\"1\" amt=\"v2\"\n");
-        addS("glass","Palla Vetro",Rarity::Leggendario,{125,211,252,255},7,"Scaglia schegge di vetro perforanti a distanza e all'urto.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.8\" cnt=\"3\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.25\" bnc=\"1\"\nRULE: trig=ON_HIT act=PROJ cnt=\"8\" amt=\"6\" ang=\"rand(0,6.28)\" spd=\"13.5\" rad=\"0.28\" bnc=\"1\"\n");
-        addS("orbit","Palla Orbitale",Rarity::Leggendario,{192,132,252,255},8,"3 lune 3D orbitali ad ampio raggio travolgono l'arena.","orbit",1,"");
-        addS("chess","Palla Scacchi",Rarity::Leggendario,{241,245,249,255},11,"Scatta a croce o a L come Torre e Cavallo.","none",1,
-            "RULE: trig=EVERY act=DASH int=\"2.7\" ang=\"floor(rand(0,8))*pi*0.25\" spd=\"14\"\n");
-        addS("beam","Palla Fascio",Rarity::Leggendario,{34,211,238,255},6,"Carica e spara un raggio laser mirato potente.","none",2,
-            "RULE: trig=EVERY act=LASER int=\"2.2\" amt=\"11\" ang=\"angle\"\n");
-        addS("harpoon","Palla Arpione",Rarity::Leggendario,{14,165,233,255},7,"Arpiona i nemici trascinandoli contro di te.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.15\" amt=\"14\" ang=\"angle\" spd=\"16.5\" rad=\"0.36\" str=\"hook\"\n");
-        addS("hive","Palla Alveare",Rarity::Leggendario,{250,204,21,255},6,"Rilascia api velenose a ricerca automatica.","none",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.65\" amt=\"5\" ang=\"angle\" spd=\"9\" rad=\"0.22\" home=\"1\" str=\"poison\"\n");
-        addS("verity","Palla Verità",Rarity::Ultra,{244,114,182,255},7,"Subendo danni ha il 45% di salire di Livello (+HP/+DMG).","none",1,
-            "RULE: trig=ON_HURT cond=\"rand<0.45 && v0<6\" act=ADD_STAT str=\"maxhp\" amt=\"12\"\nRULE: trig=ON_HURT cond=\"v0<6\" act=ADD_STAT str=\"dmg\" amt=\"2\"\nRULE: trig=ON_HURT act=SET_VAR var=\"0\" amt=\"v0+1\"\n");
-        addS("potion","Palla Pozione",Rarity::Ultra,{167,139,250,255},6,"Lancia pozioni di Veleno e Cura.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"1.55\" str=\"pheal\" x=\"x\" y=\"y\" rad=\"1.35\" dur=\"4.5\"\nRULE: trig=EVERY act=HAZARD int=\"2.1\" str=\"ppois\" x=\"ex\" y=\"ey\" rad=\"1.35\" dur=\"4.5\"\n");
-        addS("blackspider","Ragno Nero",Rarity::Ultra,{45,35,65,255},8,"Ragnatele oscure: feriscono i nemici e TI CURANO!","none",2,
-            "RULE: trig=ON_WALL act=HAZARD str=\"darkweb\" x=\"x\" y=\"y\" rad=\"1.45\" dur=\"6.5\"\n");
-        addS("grave","Palla Tomba",Rarity::Ultra,{107,114,128,255},8,"Pianta lapidi 3D che evocano fantasmi a ricerca.","none",2,
-            "RULE: trig=EVERY act=HAZARD int=\"2.8\" str=\"grave\" x=\"x\" y=\"y\" rad=\"0.68\" dur=\"7.5\"\n");
-        addS("lightwing","Ali di Luce",Rarity::Ultra,{253,224,71,255},8,"Ali 3D angeliche: vola veloce e lancia ventagli di luce.","lightwing",2,
-            "RULE: trig=EVERY act=PROJ int=\"1.25\" cnt=\"3\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.24\"\n");
-        auto addScript = [&](const char* id, const char* nm, Rarity rar, Color col, int hp, int dmg, const char* desc, const char* style, const char* rules) {
-            BallDef b; b.id=id; b.name=nm; b.rarity=rar; b.color=col; b.hp=hp; b.dmg=dmg; b.desc=desc; b.visualStyle=style; b.contactMode=2; b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules; db.push_back(b);
+        addS("blade","Palla Lama",Rarity::Raro,{56,189,248,255},6,"Lame 3D orbitano; nuove lame ogni 3.5s.","blade",1,"RULE: trig=ON_START act=ORBIT_SAW cnt=\"2\" once=\"1\"\nRULE: trig=EVERY act=ORBIT_SAW int=\"3.5\" cond=\"blades<8\" cnt=\"1\"\n");
+        addS("vampire","Palla Vampiro",Rarity::Raro,{210,38,56,255},9,"Ti curi del 55% del danno inflitto.","none",1,"",55.0f,0);
+        addS("spider","Palla Ragno",Rarity::Raro,{95,110,130,255},9,"Sui muri piazza ragnatele rallentanti.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"web\" x=\"x\" y=\"y\" rad=\"1.45\" dur=\"6.5\"\n");
+        addS("mg","Mitragliatrice",Rarity::Raro,{40,195,95,255},5,"Spara raffiche verso il nemico.","mg",2,"RULE: trig=EVERY act=PROJ int=\"0.46\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\n");
+        addS("zone","Palla Zona",Rarity::Raro,{139,92,246,255},9,"Aura viola che brucia i nemici vicini.","zone",2,"RULE: trig=EVERY act=SHOCKWAVE int=\"0.45\" amt=\"8\" rad=\"r*3.1\"\n");
+        addS("electric","Palla Elettrica",Rarity::Raro,{250,204,21,255},8,"Gli urti folgorano e stordiscono.","none",1,"RULE: trig=ON_HIT act=STUN dur=\"0.65\"\n");
+        addS("cell","Palla Cellula",Rarity::Raro,{74,222,128,255},7,"Cresce e si divide in 2 mini-cellule.","none",1,"RULE: trig=EVERY act=ADD_STAT int=\"0.5\" cond=\"r<1.65\" str=\"r\" amt=\"0.02\"\nRULE: trig=WHEN act=SPAWN_MINION cond=\"hppct<=45\" cnt=\"2\" amt=\"28\" once=\"1\"\n");
+        addS("charge","Palla Carica",Rarity::Raro,{244,63,94,255},4,"Accumula carica tra i colpi e rilascia danni.","none",1,"RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"1\" once=\"1\"\nRULE: trig=EVERY act=SET_VAR int=\"1.2\" cond=\"v0<5\" var=\"0\" amt=\"v0+1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0*3\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"1\"\n");
+        addS("burst","Palla Scatto",Rarity::Raro,{251,146,60,255},9,"Scatta a doppia velocità potenziando l'urto.","none",1,"RULE: trig=EVERY act=DASH int=\"2.8\" ang=\"atan2(vy,vx)\" spd=\"14.5\"\n");
+        addS("bow","Palla Arco",Rarity::SuperRaro,{163,230,53,255},7,"Frecce veloci che rimbalzano sui muri.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"8\" ang=\"angle\" spd=\"15\" rad=\"0.22\" bnc=\"2\"\n");
+        addS("bigspike","Grandi Spuntoni",Rarity::SuperRaro,{148,163,184,255},7,"Pianta grossi spuntoni lungo le pareti.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"spike\" x=\"x\" y=\"y\" amt=\"9\" rad=\"0.85\" dur=\"8\"\n");
+        addS("electroking","Re Elettrico",Rarity::SuperRaro,{56,189,248,255},7,"Sui muri genera griglie elettriche.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"rail\" x=\"x\" y=\"y\" amt=\"7\" dur=\"3.2\"\n");
+        addS("hook","Palla Uncino",Rarity::SuperRaro,{192,132,252,255},8,"Uncino che trascina il nemico verso di te.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"12\" ang=\"angle\" spd=\"16.5\" rad=\"0.36\" str=\"hook\"\n");
+        addS("range","Palla Campo",Rarity::SuperRaro,{45,212,191,255},6,"Onda d'urto a medio raggio.","range",2,"RULE: trig=EVERY act=SHOCKWAVE int=\"1.15\" amt=\"14\" rad=\"5.2\"\n");
+        addS("frost","Palla Gelo",Rarity::SuperRaro,{125,211,252,255},8,"Scie glaciali che congelano e rallentano.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.15\" str=\"frost\" x=\"x\" y=\"y\" rad=\"1.05\" dur=\"4\"\n");
+        addS("acid","Palla Acido",Rarity::SuperRaro,{132,204,22,255},7,"Pozze d'acido corrosive nell'arena.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"acid\" x=\"rand(-5.5,5.5)\" y=\"rand(-5.5,5.5)\" rad=\"1.20\" dur=\"6\"\n");
+        addS("ray","Palla Raggio",Rarity::SuperRaro,{248,113,113,255},6,"Piazza torrette automatiche laser.","ray",2,"RULE: trig=EVERY act=SPAWN_TURRET int=\"3.0\" amt=\"5\" dur=\"7\"\n");
+        addS("slime","Palla Slime",Rarity::SuperRaro,{52,211,153,255},6,"Slime rimbalzanti che rallentano.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.15\" str=\"slime\" x=\"x\" y=\"y\" rad=\"0.82\" dur=\"5.5\"\n");
+        addS("axe","Palla Ascia",Rarity::Epico,{249,115,22,255},8,"Ascia 3D rotante; 2x veloce sotto 50% HP.","axe",1,"");
+        addS("thief","Palla Ladro",Rarity::Epico,{75,85,105,255},6,"Pugnali mirati; doppia cadenza sotto 50% HP.","none",2,"RULE: trig=EVERY act=PROJ int=\"0.85\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\nRULE: trig=EVERY act=PROJ int=\"0.85\" cond=\"hppct<50\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.22\"\n");
+        addS("laser","Palla Laser",Rarity::Epico,{6,182,212,255},5,"Ogni rimbalzo traccia un raggio laser.","none",2,"RULE: trig=ON_WALL act=LASER amt=\"9\" ang=\"angle\"\n");
+        addS("dice","Palla Dado",Rarity::Epico,{215,225,240,255},7,"Dadi (1-6) che esplodono al contatto.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.5\" str=\"dice\" x=\"x\" y=\"y\" amt=\"floor(rand(1,7))\" rad=\"0.80\" dur=\"7.5\"\n");
+        addS("snake","Palla Serpente",Rarity::Epico,{16,185,129,255},10,"Coda 3D articolata che ferisce i nemici.","snake",1,"");
+        addS("bomb","Palla Bomba",Rarity::Epico,{55,65,85,255},12,"Bombe a miccia ad ampio raggio.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.8\" str=\"bomb\" x=\"x\" y=\"y\" amt=\"17\" rad=\"0.60\" dur=\"1.2\"\n");
+        addS("shuriken","Palla Shuriken",Rarity::Epico,{99,102,241,255},9,"Shuriken affilati rimbalzanti.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.25\" amt=\"7\" ang=\"angle\" spd=\"13.5\" rad=\"0.28\" bnc=\"2\"\n");
+        addS("cactus","Palla Cactus",Rarity::Epico,{101,163,13,255},7,"Trappole spinose e riflesso danno.","cactus",2,"RULE: trig=EVERY act=HAZARD int=\"2.0\" str=\"cactus\" x=\"x\" y=\"y\" amt=\"9\" rad=\"0.70\" dur=\"7.5\"\n",0.0f,3);
+        addS("poisonspike","Spina Veleno",Rarity::Epico,{168,85,247,255},6,"Spine velenose sui muri.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"pspike\" x=\"x\" y=\"y\" amt=\"6\" rad=\"0.80\" dur=\"8\"\n");
+        addS("icecone","Cono Ghiaccio",Rarity::Mitico,{96,165,250,255},8,"Bombe glaciali con 6 schegge.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.8\" str=\"icebomb\" x=\"x\" y=\"y\" amt=\"17\" rad=\"0.60\" dur=\"1.2\"\n");
+        addS("cannon","Palla Cannone",Rarity::Mitico,{71,85,105,255},7,"Cannoni 3D automatici sui muri.","cannon",2,"RULE: trig=ON_WALL act=HAZARD str=\"cannon\" x=\"x\" y=\"y\" rad=\"0.68\" dur=\"7\"\n");
+        addS("virus","Palla Virus",Rarity::Mitico,{192,38,211,255},7,"Applica un virus velenoso all'urto.","none",1,"RULE: trig=ON_HIT act=POISON amt=\"4\" dur=\"4\"\n");
+        addS("apple","Palla Mela",Rarity::Mitico,{239,68,68,255},7,"Mele che feriscono e ti curano.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.35\" amt=\"9\" ang=\"angle\" spd=\"13.5\" rad=\"0.28\" str=\"heal\"\n");
+        addS("wdc","Palla WDC",Rarity::Mitico,{234,179,8,255},7,"Celle numerate (1-9) casuali.","none",2,"RULE: trig=EVERY act=HAZARD int=\"2.0\" str=\"wdc\" x=\"rand(-5.2,5.2)\" y=\"rand(-5.2,5.2)\" amt=\"floor(rand(1,10))\" rad=\"0.95\" dur=\"7\"\n");
+        addS("spear","Palla Lancia",Rarity::Mitico,{226,232,240,255},9,"Lancia 3D rotante ad ampio raggio.","spear",1,"");
+        addS("reforge","Palla Forgia",Rarity::Mitico,{217,119,6,255},8,"Sui muri potenzia lame e danno.","none",1,"RULE: trig=ON_WALL act=ADD_STAT str=\"dmg\" amt=\"2\"\nRULE: trig=ON_WALL act=ORBIT_SAW cnt=\"1\" cond=\"blades<8\"\n");
+        addS("conductor","Conduttore",Rarity::Mitico,{245,158,11,255},8,"Binari ad alta tensione nell'arena.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"rail\" x=\"x\" y=\"y\" amt=\"7\" dur=\"3.2\"\n");
+        addS("shackles","Palla Catene",Rarity::Mitico,{255,50,105,255},8,"Trappole di catene che stordiscono.","shackles",2,"RULE: trig=EVERY act=HAZARD int=\"2.2\" str=\"shackle\" x=\"ex\" y=\"ey\" amt=\"14\" rad=\"1.05\" dur=\"4.5\"\n");
+        addS("fibonacci","Palla Fibonacci",Rarity::Leggendario,{234,179,8,255},6,"Danno scala con Fibonacci (3,5,8,13..).","none",2,"RULE: trig=ON_START act=SET_VAR var=\"0\" amt=\"3\" once=\"1\"\nRULE: trig=ON_START act=SET_VAR var=\"1\" amt=\"5\" once=\"1\"\nRULE: trig=ON_HIT act=DAMAGE amt=\"v0\"\nRULE: trig=ON_HIT act=SET_VAR var=\"2\" amt=\"min(55,v0+v1)\"\nRULE: trig=ON_HIT act=SET_VAR var=\"0\" amt=\"v1\"\nRULE: trig=ON_HIT act=SET_VAR var=\"1\" amt=\"v2\"\n");
+        addS("glass","Palla Vetro",Rarity::Leggendario,{125,211,252,255},7,"Schegge di vetro perforanti.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.8\" cnt=\"3\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.25\" bnc=\"1\"\nRULE: trig=ON_HIT act=PROJ cnt=\"8\" amt=\"6\" ang=\"rand(0,6.28)\" spd=\"13.5\" rad=\"0.28\" bnc=\"1\"\n");
+        addS("orbit","Palla Orbitale",Rarity::Leggendario,{192,132,252,255},8,"3 lune 3D orbitali.","orbit",1,"");
+        addS("chess","Palla Scacchi",Rarity::Leggendario,{241,245,249,255},11,"Scatta come Torre e Cavallo.","none",1,"RULE: trig=EVERY act=DASH int=\"2.7\" ang=\"floor(rand(0,8))*pi*0.25\" spd=\"14\"\n");
+        addS("beam","Palla Fascio",Rarity::Leggendario,{34,211,238,255},6,"Raggio laser mirato potente.","none",2,"RULE: trig=EVERY act=LASER int=\"2.2\" amt=\"11\" ang=\"angle\"\n");
+        addS("harpoon","Palla Arpione",Rarity::Leggendario,{14,165,233,255},7,"Arpiona e trascina i nemici.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.15\" amt=\"14\" ang=\"angle\" spd=\"16.5\" rad=\"0.36\" str=\"hook\"\n");
+        addS("hive","Palla Alveare",Rarity::Leggendario,{250,204,21,255},6,"Api velenose teleguidate.","none",2,"RULE: trig=EVERY act=PROJ int=\"1.65\" amt=\"5\" ang=\"angle\" spd=\"9\" rad=\"0.22\" home=\"1\" str=\"poison\"\n");
+        addS("verity","Palla Verità",Rarity::Ultra,{244,114,182,255},7,"Subendo danni può salire di livello.","none",1,"RULE: trig=ON_HURT cond=\"rand<0.45 && v0<6\" act=ADD_STAT str=\"maxhp\" amt=\"12\"\nRULE: trig=ON_HURT cond=\"v0<6\" act=ADD_STAT str=\"dmg\" amt=\"2\"\nRULE: trig=ON_HURT act=SET_VAR var=\"0\" amt=\"v0+1\"\n");
+        addS("potion","Palla Pozione",Rarity::Ultra,{167,139,250,255},6,"Pozioni di cura e veleno.","none",2,"RULE: trig=EVERY act=HAZARD int=\"1.55\" str=\"pheal\" x=\"x\" y=\"y\" rad=\"1.35\" dur=\"4.5\"\nRULE: trig=EVERY act=HAZARD int=\"2.1\" str=\"ppois\" x=\"ex\" y=\"ey\" rad=\"1.35\" dur=\"4.5\"\n");
+        addS("blackspider","Ragno Nero",Rarity::Ultra,{45,35,65,255},8,"Ragnatele oscure vampiriche.","none",2,"RULE: trig=ON_WALL act=HAZARD str=\"darkweb\" x=\"x\" y=\"y\" rad=\"1.45\" dur=\"6.5\"\n");
+        addS("grave","Palla Tomba",Rarity::Ultra,{107,114,128,255},8,"Lapidi 3D con fantasmi teleguidati.","none",2,"RULE: trig=EVERY act=HAZARD int=\"2.8\" str=\"grave\" x=\"x\" y=\"y\" rad=\"0.68\" dur=\"7.5\"\n");
+        addS("lightwing","Ali di Luce",Rarity::Ultra,{253,224,71,255},8,"Ali 3D angeliche e ventagli di luce.","lightwing",2,"RULE: trig=EVERY act=PROJ int=\"1.25\" cnt=\"3\" amt=\"5\" ang=\"angle\" spd=\"13.5\" rad=\"0.24\"\n");
+        auto addScript = [&](const char* id, const char* nm, Rarity rar, Color col, int hp, int dmg, const char* desc, const char* rules) {
+            BallDef b; b.id=id; b.name=nm; b.rarity=rar; b.color=col; b.hp=hp; b.dmg=dmg; b.desc=desc; b.visualStyle="none"; b.contactMode=2; b.scriptRules=ParseAIScript(std::string("NAME: x\n")+rules).rules; db.push_back(b);
         };
-        addScript("mandy","Mandy",Rarity::Epico,{236,72,153,255},107,5,"Spara e si ferma, si protegge con uno scudo; dopo 5 colpi scatena un raggio enorme per 2.5s. Si cura se colpisce.","none",
-            "RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"dmg\" ang=\"angle\" spd=\"14\" rad=\"0.3\"\n"
-            "RULE: trig=EVERY act=STUN int=\"1.6\" target=\"self\" dur=\"0.35\"\n"
-            "RULE: trig=EVERY act=ADD_STAT int=\"3.0\" str=\"shield\" amt=\"max(0,maxhp*0.18-shield)\"\n"
-            "RULE: trig=EVERY act=SET_VAR int=\"1.6\" var=\"0\" amt=\"v0+1\"\n"
-            "RULE: trig=WHEN act=ULTRA_BEAM cond=\"v0>=5\" dur=\"2.5\" amt=\"3\" bnc=\"1\" track=\"0\"\n"
-            "RULE: trig=WHEN act=SET_VAR cond=\"v0>=5\" var=\"0\" amt=\"0\"\n"
-            "RULE: trig=ON_HIT act=HEAL amt=\"4\"\n");
-        addScript("meeple","Meeple",Rarity::Mitico,{250,204,21,255},100,8,"Colpi lenti teleguidati; ogni 10s si protegge e scaglia 6 pezzi di scacchi, 3 guidati e 3 no.","none",
-            "RULE: trig=EVERY act=PROJ int=\"3\" amt=\"dmg+1\" ang=\"angle\" spd=\"6\" rad=\"0.35\" home=\"1\"\n"
-            "RULE: trig=EVERY act=ADD_STAT int=\"10\" str=\"shield\" amt=\"maxhp*0.5\"\n"
-            "RULE: trig=EVERY act=PROJ int=\"10\" cnt=\"3\" amt=\"dmg\" ang=\"angle\" spd=\"8\" rad=\"0.3\" home=\"1\"\n"
-            "RULE: trig=EVERY act=PROJ int=\"10\" cnt=\"3\" amt=\"dmg\" ang=\"angle+1.1\" spd=\"8\" rad=\"0.3\"\n");
-        addScript("finx","Finx",Rarity::Leggendario,{56,189,248,255},100,8,"Triplo colpo senza rimbalzi. A 75%, 50% e 25% di vita: raffica velocissima e nemici rallentati per 3s.","none",
-            "RULE: trig=EVERY act=PROJ int=\"2\" cnt=\"3\" amt=\"dmg\" ang=\"angle\" spd=\"12\" rad=\"0.28\"\n"
-            "RULE: trig=WHEN act=PROJ cond=\"hppct<=75\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\n"
-            "RULE: trig=WHEN act=SLOW cond=\"hppct<=75\" dur=\"3\" once=\"1\"\n"
-            "RULE: trig=WHEN act=PROJ cond=\"hppct<=50\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\n"
-            "RULE: trig=WHEN act=SLOW cond=\"hppct<=50\" dur=\"3\" once=\"1\"\n"
-            "RULE: trig=WHEN act=PROJ cond=\"hppct<=25\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\n"
-            "RULE: trig=WHEN act=SLOW cond=\"hppct<=25\" dur=\"3\" once=\"1\"\n");
-        addScript("diamond","Diamante Blu",Rarity::Mitico,{59,130,246,255},100,9,"Spara quando subisce danno (di piu' con poca vita); ogni 3 colpi subiti libera diamanti che curano e feriscono.","none",
-            "RULE: trig=ON_HURT act=PROJ cond=\"rand<0.95+0.3*(1-hppct/100)\" amt=\"dmg+2\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\n"
-            "RULE: trig=ON_HURT act=SET_VAR var=\"0\" amt=\"v0+1\"\n"
-            "RULE: trig=WHEN act=HEAL cond=\"v0>=3\" amt=\"12\"\n"
-            "RULE: trig=WHEN act=SHOCKWAVE cond=\"v0>=3\" rad=\"3\" amt=\"dmg*2\"\n"
-            "RULE: trig=WHEN act=SET_VAR cond=\"v0>=3\" var=\"0\" amt=\"0\"\n");
-        addScript("portal","Portal Ball",Rarity::Ultra,{168,85,247,255},100,9,"Si teletrasporta dietro al nemico e spara una raffica; se colpita puo' sparire in un altro punto.","none",
-            "RULE: trig=EVERY act=TELEPORT int=\"4\" target=\"behind\"\n"
-            "RULE: trig=EVERY act=PROJ int=\"4\" cnt=\"4\" amt=\"dmg\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\n"
-            "RULE: trig=ON_HURT act=TELEPORT cond=\"rand<0.25\" x=\"rand(-5,5)\" y=\"rand(-5,5)\"\n");
-        addScript("lifedrain","Rubavita",Rarity::Mitico,{239,68,68,255},111,7,"Ruba il 20% della vita attuale del nemico (min 7) e se la prende.","none",
-            "RULE: trig=EVERY act=STEAL_HP int=\"2.6\" amt=\"max(7,ehp*0.20)\"\n");
+        addScript("mandy","Mandy",Rarity::Epico,{236,72,153,255},100,5,"Spara, scuda e ogni 5 colpi ultra raggio.","RULE: trig=EVERY act=PROJ int=\"1.6\" amt=\"dmg\" ang=\"angle\" spd=\"14\" rad=\"0.3\"\nRULE: trig=EVERY act=STUN int=\"1.6\" target=\"self\" dur=\"0.35\"\nRULE: trig=EVERY act=ADD_STAT int=\"3.0\" str=\"shield\" amt=\"max(0,maxhp*0.18-shield)\"\nRULE: trig=EVERY act=SET_VAR int=\"1.6\" var=\"0\" amt=\"v0+1\"\nRULE: trig=WHEN act=ULTRA_BEAM cond=\"v0>=5\" dur=\"2.5\" amt=\"3\" bnc=\"1\" track=\"0\"\nRULE: trig=WHEN act=SET_VAR cond=\"v0>=5\" var=\"0\" amt=\"0\"\nRULE: trig=ON_HIT act=HEAL amt=\"4\"\n");
+        addScript("meeple","Meeple",Rarity::Mitico,{250,204,21,255},100,6,"Colpi teleguidati e scudo ogni 10s.","RULE: trig=EVERY act=PROJ int=\"3\" amt=\"dmg+1\" ang=\"angle\" spd=\"6\" rad=\"0.35\" home=\"1\"\nRULE: trig=EVERY act=ADD_STAT int=\"10\" str=\"shield\" amt=\"maxhp*0.5\"\nRULE: trig=EVERY act=PROJ int=\"10\" cnt=\"3\" amt=\"dmg\" ang=\"angle\" spd=\"8\" rad=\"0.3\" home=\"1\"\nRULE: trig=EVERY act=PROJ int=\"10\" cnt=\"3\" amt=\"dmg\" ang=\"angle+1.1\" spd=\"8\" rad=\"0.3\"\n");
+        addScript("finx","Finx",Rarity::Leggendario,{56,189,248,255},100,7,"Triplo colpo e raffica a 75/50/25% HP.","RULE: trig=EVERY act=PROJ int=\"2\" cnt=\"3\" amt=\"dmg\" ang=\"angle\" spd=\"12\" rad=\"0.28\"\nRULE: trig=WHEN act=PROJ cond=\"hppct<=75\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\nRULE: trig=WHEN act=SLOW cond=\"hppct<=75\" dur=\"3\" once=\"1\"\nRULE: trig=WHEN act=PROJ cond=\"hppct<=50\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\nRULE: trig=WHEN act=SLOW cond=\"hppct<=50\" dur=\"3\" once=\"1\"\nRULE: trig=WHEN act=PROJ cond=\"hppct<=25\" cnt=\"5\" amt=\"dmg+1\" ang=\"angle\" spd=\"26\" rad=\"0.28\" once=\"1\"\nRULE: trig=WHEN act=SLOW cond=\"hppct<=25\" dur=\"3\" once=\"1\"\n");
+        addScript("diamond","Diamante Blu",Rarity::Mitico,{59,130,246,255},100,7,"Spara quando colpita e cura ogni 3 colpi.","RULE: trig=ON_HURT act=PROJ cond=\"rand<0.95+0.3*(1-hppct/100)\" amt=\"dmg+2\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\nRULE: trig=ON_HURT act=SET_VAR var=\"0\" amt=\"v0+1\"\nRULE: trig=WHEN act=HEAL cond=\"v0>=3\" amt=\"12\"\nRULE: trig=WHEN act=SHOCKWAVE cond=\"v0>=3\" rad=\"3\" amt=\"dmg*2\"\nRULE: trig=WHEN act=SET_VAR cond=\"v0>=3\" var=\"0\" amt=\"0\"\n");
+        addScript("portal","Portal Ball",Rarity::Ultra,{168,85,247,255},100,8,"Teletrasporto dietro al nemico + raffica.","RULE: trig=EVERY act=TELEPORT int=\"4\" target=\"behind\"\nRULE: trig=EVERY act=PROJ int=\"4\" cnt=\"4\" amt=\"dmg\" ang=\"angle\" spd=\"13\" rad=\"0.3\"\nRULE: trig=ON_HURT act=TELEPORT cond=\"rand<0.25\" x=\"rand(-5,5)\" y=\"rand(-5,5)\"\n");
+        addScript("lifedrain","Rubavita",Rarity::Mitico,{239,68,68,255},100,6,"Ruba il 20% HP attuali del nemico.","RULE: trig=EVERY act=STEAL_HP int=\"2.6\" amt=\"max(7,ehp*0.20)\"\n");
 
-        static const struct { const char* id; int hp; int dmg; float power; } kTuned[] = { {"",0,0,1.0f},
-            {"blade",100,6,0.82f}, {"vampire",100,9,1.05f}, {"spider",100,9,1.65f}, {"mg",100,5,0.98f},
-            {"zone",100,9,1.76f}, {"electric",100,8,1.26f}, {"cell",100,7,1.38f}, {"charge",100,4,1.20f},
-            {"burst",100,9,1.50f}, {"bow",100,7,1.14f}, {"bigspike",100,7,1.21f}, {"electroking",100,7,0.96f},
-            {"hook",100,8,0.90f}, {"range",100,6,1.27f}, {"frost",100,8,1.55f}, {"acid",100,7,0.95f},
-            {"ray",100,6,1.15f}, {"slime",100,6,0.82f}, {"axe",100,8,1.18f}, {"thief",100,6,0.99f},
-            {"laser",100,5,0.62f}, {"dice",100,7,1.24f}, {"snake",100,10,1.40f}, {"bomb",100,12,1.88f},
-            {"shuriken",100,9,1.43f}, {"cactus",100,7,1.18f}, {"poisonspike",100,6,0.90f}, {"icecone",100,8,1.20f},
-            {"cannon",100,7,1.24f}, {"virus",100,7,0.85f}, {"apple",100,7,0.87f}, {"wdc",100,7,1.25f},
-            {"spear",100,9,1.19f}, {"reforge",100,8,1.00f}, {"conductor",100,8,0.96f}, {"shackles",100,8,0.75f},
-            {"fibonacci",100,6,0.79f}, {"glass",100,7,0.68f}, {"orbit",100,8,0.94f}, {"chess",100,11,1.45f},
-            {"beam",100,6,1.25f}, {"harpoon",100,7,0.75f}, {"hive",100,6,0.83f}, {"verity",100,7,1.01f},
-            {"potion",100,6,0.65f}, {"blackspider",100,8,1.45f}, {"grave",100,8,1.05f}, {"lightwing",100,8,1.05f},
-            {"mandy",100,5,0.68f}, {"meeple",100,6,0.65f}, {"finx",100,7,0.79f}, {"diamond",100,7,0.89f},
-            {"portal",100,8,0.88f}, {"lifedrain",100,6,0.66f}
+        static const struct { const char* id; int dmg; float power; } kTuned[] = {
+            {"blade",6,0.82f},{"vampire",9,1.05f},{"spider",9,1.65f},{"mg",5,0.98f},{"zone",9,1.76f},{"electric",8,1.26f},
+            {"cell",7,1.38f},{"charge",4,1.20f},{"burst",9,1.50f},{"bow",7,1.14f},{"bigspike",7,1.21f},{"electroking",7,0.96f},
+            {"hook",8,0.90f},{"range",6,1.27f},{"frost",8,1.55f},{"acid",7,0.95f},{"ray",6,1.15f},{"slime",6,0.82f},
+            {"axe",8,1.18f},{"thief",6,0.99f},{"laser",5,0.62f},{"dice",7,1.24f},{"snake",10,1.40f},{"bomb",12,1.88f},
+            {"shuriken",9,1.43f},{"cactus",7,1.18f},{"poisonspike",6,0.90f},{"icecone",8,1.20f},{"cannon",7,1.24f},{"virus",7,0.85f},
+            {"apple",7,0.87f},{"wdc",7,1.25f},{"spear",9,1.19f},{"reforge",8,1.00f},{"conductor",8,0.96f},{"shackles",8,0.75f},
+            {"fibonacci",6,0.79f},{"glass",7,0.68f},{"orbit",8,0.94f},{"chess",11,1.45f},{"beam",6,1.25f},{"harpoon",7,0.75f},
+            {"hive",6,0.83f},{"verity",7,1.01f},{"potion",6,0.65f},{"blackspider",8,1.45f},{"grave",8,1.05f},{"lightwing",8,1.05f},
+            {"mandy",5,0.68f},{"meeple",6,0.65f},{"finx",7,0.79f},{"diamond",7,0.89f},{"portal",8,0.88f},{"lifedrain",6,0.66f}
         };
-        for (const auto& t : kTuned) for (auto& b : db) if (b.id == t.id) { b.hp = t.hp; b.dmg = t.dmg; b.power = t.power; }
-        for (auto& b : db) b.hp = 100;
+        for (const auto& t : kTuned) for (auto& b : db) if (b.id == t.id) { b.hp = 100; b.dmg = t.dmg; b.power = t.power; }
     }
     return db;
 }
@@ -193,12 +115,17 @@ static bool NoContactBall(const BallDef& d) {
     if (d.contactMode == 1) return false;
     if (d.contactMode == 2) return true;
     if (d.isCustom) return d.dmg <= 0;
-    if (!d.scriptRules.empty()) return true;
-    return false;
+    return !d.scriptRules.empty();
 }
 static void CapTeamHazard(std::deque<Hazard>& hz, int team, HazardType tp, size_t limit) {
     size_t cnt=0; for (const auto& h:hz) if (h.team==team&&h.type==tp) cnt++;
     if (cnt>=limit) for (size_t i=0;i<hz.size();i++) if (hz[i].team==team&&hz[i].type==tp) { hz.erase(hz.begin()+(ptrdiff_t)i); break; }
+}
+
+int ArenaMatch::AliveTeams() const {
+    std::set<int> alive;
+    for (const auto& f : fighters) if (f.hp > 0 && !f.isMinion) alive.insert(f.team);
+    return (int)alive.size();
 }
 
 Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int team, float x, float y, float ang, bool minion) {
@@ -216,27 +143,85 @@ Fighter ArenaMatch::MakeFighter(const BallDef* def, const BallDef* fused, int te
 }
 
 void ArenaMatch::Init(const std::vector<std::pair<const BallDef*, const BallDef*>>& allies, const std::vector<std::pair<const BallDef*, const BallDef*>>& enemies, bool isDemo, bool isRanked, float allyAimAng, int allyUpgHp, int allyUpgDmg, float allyUpgSpd, float allyRegen) {
-    bounds={-7.0f,-7.0f,14.0f,14.0f}; demo=isDemo; ranked=isRanked; time=0; hitstop=0; shake=0; suddenDeath=false; ended=false; training=false; timeMul=1.0f; dmgMul=1.0f; winnerTeam=-1; vmDepth=0;
+    bounds={-7.0f,-7.0f,14.0f,14.0f}; demo=isDemo; ranked=isRanked; showdown=false; time=0; hitstop=0; shake=0; suddenDeath=false; ended=false; training=false; timeMul=1.0f; dmgMul=1.0f; winnerTeam=-1; vmDepth=0;
     for (float& wf : wallFlash) wf=0;
     fighters.clear(); fighters.reserve(64); projectiles.clear(); hazards.clear(); lasers.clear(); contBeams.clear();
     blackHoles.clear(); tempWalls.clear(); timeFields.clear(); gravFields.clear();
-    particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear(); if (!isDemo) PyVmResetMatch(this);
+    bushes.clear(); boxes.clear(); cubes.clear();
+    particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear();
+    if (!isDemo) PyVmResetMatch(this);
     for (size_t i=0;i<allies.size();i++) {
         float yy = allies.size()>1 ? (-2.8f + 5.6f * (float)i) : 0.0f;
         Fighter f=MakeFighter(allies[i].first,allies[i].second,0,-3.8f,yy,(i==0&&!isDemo)?allyAimAng:RandF(-0.8f,0.8f),false);
         f.maxHp+=allyUpgHp; f.hp=f.maxHp; f.bonusDmg=allyUpgDmg; f.speedMult*=allyUpgSpd; f.regen+=allyRegen; f.vel.x*=allyUpgSpd; f.vel.y*=allyUpgSpd; fighters.push_back(f);
+        if (!isDemo && !f.def->pyCode.empty()) { std::string pe; if (!PyVmLoadBall(this,(int)fighters.size()-1,f.def->pyCode,pe)) AddText(f.pos,"ERR PY",{255,90,90,255}); }
     }
-    if (!isDemo) { std::string pe; for (size_t i=0;i<fighters.size();i++) if (!fighters[i].def->pyCode.empty()) { if (!PyVmLoadBall(this,(int)i,fighters[i].def->pyCode,pe)) AddText(fighters[i].pos,"ERR PY",{255,90,90,255}); } }
     for (size_t i=0;i<enemies.size();i++) {
         float yy = enemies.size()>1 ? (-2.8f + 5.6f * (float)i) : 0.0f;
-        fighters.push_back(MakeFighter(enemies[i].first,enemies[i].second,1,3.8f,yy,RandF(PI-0.8f,PI+0.8f),false)); if (!isDemo && !fighters.back().def->pyCode.empty()) { std::string pe; if (!PyVmLoadBall(this,(int)fighters.size()-1,fighters.back().def->pyCode,pe)) AddText(fighters.back().pos,"ERR PY",{255,90,90,255}); }
+        fighters.push_back(MakeFighter(enemies[i].first,enemies[i].second,1,3.8f,yy,RandF(PI-0.8f,PI+0.8f),false));
+        if (!isDemo && !fighters.back().def->pyCode.empty()) { std::string pe; if (!PyVmLoadBall(this,(int)fighters.size()-1,fighters.back().def->pyCode,pe)) AddText(fighters.back().pos,"ERR PY",{255,90,90,255}); }
     }
+}
+
+void ArenaMatch::InitShowdown(const BallDef* playerBall, const std::vector<const BallDef*>& enemies) {
+    bounds = { -12.0f, -12.0f, 24.0f, 24.0f };
+    demo = false; ranked = false; showdown = true; training = false; suddenDeath = false; ended = false;
+    time = 0; hitstop = 0; shake = 0; timeMul = 1.0f; dmgMul = 1.0f; winnerTeam = -1; vmDepth = 0;
+    gasRadius = 15.5f; gasTick = 0.0f; showdownFinishRank = 1;
+    fighters.clear(); fighters.reserve(40); projectiles.clear(); hazards.clear(); lasers.clear(); contBeams.clear();
+    blackHoles.clear(); tempWalls.clear(); timeFields.clear(); gravFields.clear();
+    bushes.clear(); boxes.clear(); cubes.clear(); particles.clear(); shockwaves.clear(); texts.clear(); cooldowns.clear();
+    PyVmResetMatch(this);
+
+    // Muri simmetrici stile Brawl Stars Showdown
+    const float wRects[8][4] = {
+        {-8.5f, -8.5f, 3.0f, 1.4f}, {5.5f, -8.5f, 3.0f, 1.4f},
+        {-8.5f, 7.1f, 3.0f, 1.4f},  {5.5f, 7.1f, 3.0f, 1.4f},
+        {-5.2f, -2.0f, 1.3f, 4.0f}, {3.9f, -2.0f, 1.3f, 4.0f},
+        {-2.0f, -5.2f, 4.0f, 1.3f}, {-2.0f, 3.9f, 4.0f, 1.3f}
+    };
+    for (int i = 0; i < 8; i++) tempWalls.push_back({ -1, { wRects[i][0], wRects[i][1], wRects[i][2], wRects[i][3] }, 1e9f, true, { 90, 115, 160, 255 } });
+
+    // Cespugli stealth
+    bushes.push_back({ { -2.8f, -2.8f, 5.6f, 5.6f } });
+    bushes.push_back({ { -10.5f, -1.8f, 3.2f, 3.6f } });
+    bushes.push_back({ { 7.3f, -1.8f, 3.2f, 3.6f } });
+    bushes.push_back({ { -1.8f, -10.5f, 3.6f, 3.2f } });
+    bushes.push_back({ { -1.8f, 7.3f, 3.6f, 3.2f } });
+
+    // 8 Casse Power Cube
+    const Vector2 boxPos[8] = {
+        { -1.2f, -1.2f }, { 1.2f, -1.2f }, { -1.2f, 1.2f }, { 1.2f, 1.2f },
+        { -6.5f, -4.5f }, { 6.5f, -4.5f }, { -6.5f, 4.5f }, { 6.5f, 4.5f }
+    };
+    for (int i = 0; i < 8; i++) boxes.push_back({ boxPos[i], 60, 60 });
+
+    // Giocatore (team 0, controlli brawler!)
+    Fighter pf = MakeFighter(playerBall, nullptr, 0, -9.2f, 9.2f, -0.7f, false);
+    pf.brawler = true; pf.r = std::min(1.1f, pf.r);
+    fighters.push_back(pf);
+    if (!pf.def->pyCode.empty()) { std::string pe; PyVmLoadBall(this, 0, pf.def->pyCode, pe); }
+
+    // 9 avversari tutti-contro-tutti (team 1..9!)
+    for (size_t i = 0; i < enemies.size() && i < 9; i++) {
+        float ang = (float)(i + 1) * (2.0f * PI / 10.0f) + 2.35f;
+        float px = std::max(-10.0f, std::min(10.0f, cosf(ang) * 9.5f));
+        float py = std::max(-10.0f, std::min(10.0f, sinf(ang) * 9.5f));
+        Fighter ef = MakeFighter(enemies[i], nullptr, (int)i + 1, px, py, ang + PI, false);
+        ef.r = std::min(1.1f, ef.r);
+        fighters.push_back(ef);
+        if (!ef.def->pyCode.empty()) { std::string pe; PyVmLoadBall(this, (int)fighters.size() - 1, ef.def->pyCode, pe); }
+    }
+    aliveTotal = AliveTeams();
 }
 
 int ArenaMatch::NearestEnemy(int idx) const {
     int best=-1; float bestD=1e9f; const auto& f=fighters[idx];
-    for (int i=0;i<(int)fighters.size();i++) if (fighters[i].team!=f.team && fighters[i].hp>0) {
-        float d=hypotf(fighters[i].pos.x-f.pos.x,fighters[i].pos.y-f.pos.y); if (d<bestD) { bestD=d; best=i; }
+    for (int i=0;i<(int)fighters.size();i++) {
+        if (fighters[i].team==f.team || fighters[i].hp<=0) continue;
+        float d=hypotf(fighters[i].pos.x-f.pos.x,fighters[i].pos.y-f.pos.y);
+        if (showdown && fighters[i].inBush && d > 4.2f) continue; // cespugli stealth!
+        if (d<bestD) { bestD=d; best=i; }
     }
     return best;
 }
@@ -269,6 +254,19 @@ bool ArenaMatch::CooldownReady(int a, int b, int slot, float minGap) {
     cooldowns.push_back({a,b,slot,time}); return true;
 }
 
+void ArenaMatch::DamageBox(int boxIdx, int amount, const GameAudio* audio, bool soundOn) {
+    if (boxIdx < 0 || boxIdx >= (int)boxes.size()) return;
+    boxes[boxIdx].hp -= amount;
+    SpawnParticles(boxes[boxIdx].pos, { 215, 160, 70, 255 }, 5, 4.0f);
+    if (boxes[boxIdx].hp <= 0) {
+        Vector2 bp = boxes[boxIdx].pos;
+        SpawnParticles(bp, { 50, 255, 120, 255 }, 16, 6.5f);
+        cubes.push_back({ bp, 0.0f });
+        boxes.erase(boxes.begin() + boxIdx);
+        if (!demo) Audio_Play(audio, SFX_BOOM, soundOn);
+    }
+}
+
 std::vector<Vector2> ArenaMatch::ComputeBounceRay(Vector2 start, float angle, int bounces) const {
     std::vector<Vector2> pts; pts.push_back(start);
     Vector2 cur=start, dir={cosf(angle),sinf(angle)};
@@ -297,19 +295,19 @@ void ArenaMatch::Damage(int targetIdx, int amount, int attackerIdx, const char* 
     target.hp=std::max(0,target.hp-dmg); target.hurtCount++; target.hitFlash=0.13f; target.sqX=1.20f; target.sqY=0.82f;
     SpawnParticles(target.pos,target.def->color,heavy?12:7,6.0f); char buf[32]; std::snprintf(buf,32,"-%d",dmg);
     AddText({target.pos.x+RandF(-0.4f,0.4f),target.pos.y},label?label:buf,{255,105,125,255});
-    if (!demo) { if (heavy) { hitstop=std::max(hitstop,0.035f); shake=std::max(shake,0.22f); Audio_Play(audio,SFX_CRIT,soundOn); } else Audio_Play(audio,SFX_HIT,soundOn); }
+    if (!demo) { if (heavy) { hitstop=std::max(hitstop,0.025f); shake=std::max(shake,0.18f); Audio_Play(audio,SFX_CRIT,soundOn); } else Audio_Play(audio,SFX_HIT,soundOn); }
     if (target.hp>0) { TriggerVmEvent(targetIdx, VmTrig::ON_HURT, attackerIdx, audio, soundOn); if (!demo) PyVmCall(this,targetIdx,"on_hurt",attackerIdx,0,audio,soundOn); }
     if (target.customReflect>0 && attackerIdx>=0 && attackerIdx!=targetIdx && fighters[attackerIdx].hp>0) {
         fighters[attackerIdx].hp=std::max(0,fighters[attackerIdx].hp-target.customReflect);
-        std::snprintf(buf,32,"-%d RIFL!",target.customReflect); AddText(fighters[attackerIdx].pos,buf,{250,204,21,255});
     }
     if (attackerIdx>=0 && attackerIdx!=targetIdx && attackerIdx<(int)fighters.size() && fighters[attackerIdx].hp>0) {
         auto& at=fighters[attackerIdx]; float ls=at.def->lifesteal+(at.fusedDef?at.fusedDef->lifesteal:0.0f);
-        if (ls>0.0f && at.hp<at.maxHp) { int heal=std::max(1,(int)roundf(dmg*ls/100.0f)); at.hp=std::min(at.maxHp,at.hp+heal); std::snprintf(buf,32,"+%d",heal); AddText(at.pos,buf,{46,229,121,255}); }
+        if (ls>0.0f && at.hp<at.maxHp) { int heal=std::max(1,(int)roundf(dmg*ls/100.0f)); at.hp=std::min(at.maxHp,at.hp+heal); }
     }
     if (target.hp<=0) {
-        SpawnParticles(target.pos,WHITE,28,8.0f); shockwaves.push_back({target.pos,0.5f,3.4f,target.def->color,0.45f,0.45f});
-        if (!demo) { shake=0.36f; Audio_Play(audio,SFX_KO,soundOn); }
+        SpawnParticles(target.pos,WHITE,26,8.0f); shockwaves.push_back({target.pos,0.5f,3.2f,target.def->color,0.4f,0.4f});
+        if (showdown && !target.isMinion) cubes.push_back({ target.pos, 0.0f });
+        if (!demo) { shake=0.30f; Audio_Play(audio,SFX_KO,soundOn); }
         if (attackerIdx>=0&&attackerIdx<(int)fighters.size()&&fighters[attackerIdx].hp>0) { TriggerVmEvent(attackerIdx,VmTrig::ON_KILL,targetIdx,audio,soundOn); if (!demo) PyVmCall(this,attackerIdx,"on_kill",targetIdx,0,audio,soundOn); }
     }
 }
@@ -323,10 +321,11 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
         if (fighters[idx].hp<=0) break;
         EvalContext ctx=MakeCtx(idx,tIdx,(float)rep);
         if (EvalExpr(r.cond,ctx)==0.0f) continue;
-        float amt=EvalExpr(r.amt,ctx), dur=EvalExpr(r.dur,ctx), rad=EvalExpr(r.rad,ctx);
-        amt=std::max(-2000.0f,std::min(5000.0f,amt)); dur=std::max(0.0f,std::min(60.0f,dur)); rad=std::max(0.0f,std::min(20.0f,rad));
-        float spd=EvalExpr(r.spd,ctx), ang=EvalExpr(r.ang,ctx), px=EvalExpr(r.x,ctx), py=EvalExpr(r.y,ctx);
-        spd=std::max(-80.0f,std::min(80.0f,spd));
+        float amt=std::max(-2000.0f,std::min(5000.0f,EvalExpr(r.amt,ctx)));
+        float dur=std::max(0.0f,std::min(60.0f,EvalExpr(r.dur,ctx)));
+        float rad=std::max(0.0f,std::min(20.0f,EvalExpr(r.rad,ctx)));
+        float spd=std::max(-80.0f,std::min(80.0f,EvalExpr(r.spd,ctx)));
+        float ang=EvalExpr(r.ang,ctx), px=EvalExpr(r.x,ctx), py=EvalExpr(r.y,ctx);
         int cnt=std::max(1,std::min(48,(int)roundf(EvalExpr(r.cnt,ctx))));
         auto& f=fighters[idx];
         switch (r.act) {
@@ -346,54 +345,59 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
             }
             case VmAct::DAMAGE: {
                 int d=std::max(1,(int)roundf(amt));
-                if (r.target=="all") { for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0) { lasers.push_back({f.team,idx,f.pos,fighters[j].pos,0.16f,0,f.def->color,{}}); Damage(j,d,idx,nullptr,d>=12,r.ignoreShield,audio,soundOn); } }
+                if (r.target=="all") { for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0) Damage(j,d,idx,nullptr,d>=12,r.ignoreShield,audio,soundOn); }
                 else if (tIdx>=0) { lasers.push_back({f.team,idx,f.pos,fighters[tIdx].pos,0.16f,0,f.def->color,{}}); Damage(tIdx,d,idx,nullptr,d>=12,r.ignoreShield,audio,soundOn); }
                 break;
             }
-            case VmAct::HEAL: { int h=std::max(1,(int)roundf(amt)); f.hp=std::min(f.maxHp,f.hp+h); char hb[20]; std::snprintf(hb,20,"+%d HP",h); AddText(f.pos,hb,{46,229,121,255}); break; }
+            case VmAct::HEAL: { int h=std::max(1,(int)roundf(amt)); f.hp=std::min(f.maxHp,f.hp+h); char hb[20]; std::snprintf(hb,20,"+%d HP",h); AddText(f.pos,hb,Pal::Green); break; }
             case VmAct::STEAL_HP: if (tIdx>=0) { int d=std::max(1,(int)roundf(amt)); Damage(tIdx,d,idx,nullptr,false,r.ignoreShield,audio,soundOn); f.hp=std::min(f.maxHp,f.hp+d); } break;
-            case VmAct::STEAL_ABILITY: if (tIdx>=0&&fighters[tIdx].def!=f.stolenDef) { f.stolenDef=fighters[tIdx].def; for (const auto& sr:fighters[tIdx].runtimeRules) { f.runtimeRules.push_back(sr); f.ruleTimers.push_back(0); f.ruleOnce.push_back(false); f.rulePrevWhen.push_back(false); } AddText(f.pos,"ABILITÀ RUBATA!",{250,204,21,255}); } break;
+            case VmAct::STEAL_ABILITY: if (tIdx>=0&&fighters[tIdx].def!=f.stolenDef) { f.stolenDef=fighters[tIdx].def; for (const auto& sr:fighters[tIdx].runtimeRules) { f.runtimeRules.push_back(sr); f.ruleTimers.push_back(0); f.ruleOnce.push_back(false); f.rulePrevWhen.push_back(false); } AddText(f.pos,"ABILITÀ RUBATA!",Pal::Gold); } break;
             case VmAct::PROJ: {
                 float sp=(cnt>1)?0.22f:0.0f, pspd=(spd>1)?spd:13.0f, prad=(rad>0.08f&&rad<1.5f)?rad:0.24f; int pd=std::max(1,(int)roundf(amt));
-                bool hk=(r.strArg=="hook"), ps=(r.strArg=="poison"), hl=(r.strArg=="heal");
                 if (projectiles.size()>2500) break;
-                for (int k=0;k<cnt;k++) { float a=ang+(k-(cnt-1)*0.5f)*sp; projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.25f),f.pos.y+sinf(a)*(f.r+0.25f)},{cosf(a)*pspd,sinf(a)*pspd},pd,f.def->color,prad,r.bnc,3.4f,r.homing,r.pierce,hk,ps,hl,false,2.0f,{}}); }
+                for (int k=0;k<cnt;k++) { float a=ang+(k-(cnt-1)*0.5f)*sp; projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.25f),f.pos.y+sinf(a)*(f.r+0.25f)},{cosf(a)*pspd,sinf(a)*pspd},pd,f.def->color,prad,r.bnc,3.4f,r.homing,r.pierce,r.strArg=="hook",r.strArg=="poison",r.strArg=="heal",false,2.0f,{}}); }
+                if (!demo) Audio_Play(audio,SFX_SHOOT,soundOn); break;
+            }
+            case VmAct::HOMING_MISSILE: {
+                float sp=(cnt>1)?0.30f:0.0f, pspd=(spd>2)?spd:13.0f, er=std::max(1.2f,rad); int pd=std::max(1,(int)roundf(amt));
+                if (projectiles.size()<2500) for (int k=0;k<cnt;k++) { float a=ang+(k-(cnt-1)*0.5f)*sp; projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.3f),f.pos.y+sinf(a)*(f.r+0.3f)},{cosf(a)*pspd,sinf(a)*pspd},pd,f.def->color,0.32f,r.bnc,3.8f,true,false,false,false,false,true,er,{}}); }
                 if (!demo) Audio_Play(audio,SFX_SHOOT,soundOn); break;
             }
             case VmAct::LASER: {
-                int ld=std::max(1,(int)roundf(amt)); int lc=std::min(24,cnt);
+                int ld=std::max(1,(int)roundf(amt)), lc=std::min(24,cnt);
                 for (int k=0;k<lc;k++) { float a=ang+(k-(lc-1)*0.5f)*0.22f; auto pts=ComputeBounceRay(f.pos,a,r.bnc); for (size_t s=0;s+1<pts.size();s++) lasers.push_back({f.team,idx,pts[s],pts[s+1],0.32f,ld,f.def->color,{}}); }
                 if (!demo) Audio_Play(audio,SFX_LASER,soundOn); break;
             }
-            case VmAct::ULTRA_BEAM: { contBeams.push_back({f.team,idx,std::max(0.5f,dur),0,ang,r.track?0.0f:1.6f,std::max(1,(int)roundf(amt)),r.bnc,r.track,f.def->color}); AddText(f.pos,"ULTRA RAGGIO!",{34,211,238,255}); if (!demo) Audio_Play(audio,SFX_LASER,soundOn); break; }
-            case VmAct::BLACK_HOLE: { blackHoles.push_back({f.team,idx,{px,py},std::max(0.5f,dur),0,spd!=0?spd:12.0f,std::max(1.2f,rad),std::max(1,(int)roundf(amt)),f.def->color}); AddText({px,py},"BUCO NERO!",{168,85,247,255}); break; }
+            case VmAct::ULTRA_BEAM: contBeams.push_back({f.team,idx,std::max(0.5f,dur),0,ang,r.track?0.0f:1.6f,std::max(1,(int)roundf(amt)),r.bnc,r.track,f.def->color}); if (!demo) Audio_Play(audio,SFX_LASER,soundOn); break;
+            case VmAct::BLACK_HOLE: blackHoles.push_back({f.team,idx,{px,py},std::max(0.5f,dur),0,spd!=0?spd:12.0f,std::max(1.2f,rad),std::max(1,(int)roundf(amt)),f.def->color}); AddText({px,py},"BUCO NERO!",Pal::Purple); break;
             case VmAct::WALL_BARRIER: { float ww=std::max(0.4f,EvalExpr(r.w,ctx)), hh=std::max(0.4f,EvalExpr(r.h,ctx)); tempWalls.push_back({f.team,{px-ww*0.5f,py-hh*0.5f,ww,hh},std::max(0.5f,dur),r.bnc>0,f.def->color}); break; }
-            case VmAct::GRAVITY_FLIP: { gravFields.push_back({f.team,std::max(0.5f,dur),px,py,r.target=="all"}); AddText(f.pos,"GRAVITÀ!",{56,189,248,255}); break; }
-            case VmAct::TIME_SCALE: { timeFields.push_back({f.team,std::max(0.5f,dur),std::max(0.0f,std::min(2.0f,amt)),r.target=="all"}); AddText(f.pos,amt<=0.1f?"ZA WARUDO!":"TEMPO ALTERATO!",{56,189,248,255}); if (!demo) Audio_Play(audio,SFX_TIME,soundOn); break; }
+            case VmAct::GRAVITY_FLIP: gravFields.push_back({f.team,std::max(0.5f,dur),px,py,r.target=="all"}); break;
+            case VmAct::TIME_SCALE: timeFields.push_back({f.team,std::max(0.5f,dur),std::max(0.0f,std::min(2.0f,amt)),r.target=="all"}); AddText(f.pos,amt<=0.1f?"ZA WARUDO!":"TEMPO!",Pal::Cyan); if (!demo) Audio_Play(audio,SFX_TIME,soundOn); break;
             case VmAct::TELEPORT: {
                 if (r.target=="behind"&&tIdx>=0) { Vector2 en=fighters[tIdx].pos; float ea=atan2f(fighters[tIdx].vel.y,fighters[tIdx].vel.x); f.pos={std::max(bounds.x+f.r,std::min(bounds.x+bounds.width-f.r,en.x-cosf(ea)*2.4f)),std::max(bounds.y+f.r,std::min(bounds.y+bounds.height-f.r,en.y-sinf(ea)*2.4f))}; }
                 else f.pos={std::max(bounds.x+f.r,std::min(bounds.x+bounds.width-f.r,px)),std::max(bounds.y+f.r,std::min(bounds.y+bounds.height-f.r,py))};
                 shockwaves.push_back({f.pos,0.4f,2.6f,f.def->color,0.3f,0.3f}); break;
             }
             case VmAct::DASH: { float ds=(spd>2)?spd:15.0f; f.vel={cosf(ang)*ds,sinf(ang)*ds}; f.dashBoost=0.65f; break; }
-            case VmAct::INVERT_VEL: { if (r.target=="self") { f.vel.x*=-1; f.vel.y*=-1; } else if (tIdx>=0) { fighters[tIdx].vel.x*=-1; fighters[tIdx].vel.y*=-1; AddText(fighters[tIdx].pos,"INVERTITO!",{250,204,21,255}); } break; }
-            case VmAct::STUN: { int sI=(r.target=="self")?idx:tIdx; if (sI>=0) { fighters[sI].stun=std::max(fighters[sI].stun,std::max(0.2f,dur)); if (sI!=idx) AddText(fighters[sI].pos,"STUN!",{250,204,21,255}); } break; }
+            case VmAct::INVERT_VEL: if (r.target=="self") { f.vel.x*=-1; f.vel.y*=-1; } else if (tIdx>=0) { fighters[tIdx].vel.x*=-1; fighters[tIdx].vel.y*=-1; } break;
+            case VmAct::STUN: { int sI=(r.target=="self")?idx:tIdx; if (sI>=0) fighters[sI].stun=std::max(fighters[sI].stun,std::max(0.2f,dur)); break; }
             case VmAct::SLOW: { int sI=(r.target=="self")?idx:tIdx; if (sI>=0) fighters[sI].slow=std::max(fighters[sI].slow,std::max(0.2f,dur)); break; }
+            case VmAct::CONFUSE: if (tIdx>=0) fighters[tIdx].confuseTimer=std::max(fighters[tIdx].confuseTimer,std::max(0.5f,dur)); break;
             case VmAct::POISON: if (tIdx>=0) { fighters[tIdx].poison=std::max(fighters[tIdx].poison,std::max(0.5f,dur)); fighters[tIdx].poisonDps=std::max(1.0f,amt); } break;
-            case VmAct::FREEZE_PROJ: { for (int i=(int)projectiles.size()-1;i>=0;i--) if (projectiles[i].team!=f.team) { SpawnParticles(projectiles[i].pos,WHITE,4,3); projectiles.erase(projectiles.begin()+i); } AddText(f.pos,"PROIETTILI DISTRUTTI!",{125,211,252,255}); break; }
+            case VmAct::FREEZE_PROJ: for (int i=(int)projectiles.size()-1;i>=0;i--) if (projectiles[i].team!=f.team) projectiles.erase(projectiles.begin()+i); break;
             case VmAct::EXPLODE: case VmAct::SHOCKWAVE: {
-                float er=std::max(1.2f,rad); int ed=std::max(1,(int)roundf(amt)); shockwaves.push_back({f.pos,f.r,er,f.def->color,0.4f,0.4f}); SpawnParticles(f.pos,f.def->color,18,7);
+                float er=std::max(1.2f,rad); int ed=std::max(1,(int)roundf(amt)); shockwaves.push_back({f.pos,f.r,er,f.def->color,0.4f,0.4f}); SpawnParticles(f.pos,f.def->color,16,7);
                 for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<er) Damage(j,ed,idx,nullptr,r.act==VmAct::EXPLODE,r.ignoreShield,audio,soundOn);
+                for (int b=(int)boxes.size()-1;b>=0;b--) if (hypotf(boxes[b].pos.x-f.pos.x,boxes[b].pos.y-f.pos.y)<er) DamageBox(b,ed,audio,soundOn);
                 if (!demo&&r.act==VmAct::EXPLODE) Audio_Play(audio,SFX_BOOM,soundOn); break;
             }
-            case VmAct::SPAWN_MINION: {
+            case VmAct::SPAWN_MINION: case VmAct::MIRROR_CLONE: {
                 int mc=0; for (const auto& ft:fighters) if (ft.team==f.team&&ft.hp>0) mc++;
-                for (int k=0;k<std::min(8,cnt)&&mc<20;k++,mc++) { Fighter m=MakeFighter(f.def,nullptr,f.team,f.pos.x+RandF(-0.8f,0.8f),f.pos.y+RandF(-0.8f,0.8f),RandF(0,2*PI),true); if (amt>=10) { m.maxHp=(int)amt; m.hp=m.maxHp; } if (r.strArg!="1") m.runtimeRules.clear(); fighters.push_back(m); } break;
+                for (int k=0;k<std::min(6,cnt)&&mc<20;k++,mc++) { Fighter m=MakeFighter(f.def,nullptr,f.team,f.pos.x+RandF(-0.8f,0.8f),f.pos.y+RandF(-0.8f,0.8f),RandF(0,2*PI),true); if (amt>=10) { m.maxHp=(int)amt; m.hp=m.maxHp; } if (r.act==VmAct::SPAWN_MINION && r.strArg!="1") m.runtimeRules.clear(); fighters.push_back(m); } break;
             }
             case VmAct::SPAWN_TURRET: if (hazards.size()<64) { CapTeamHazard(hazards,f.team,HazardType::TURRET,3); hazards.push_back({HazardType::TURRET,f.team,idx,f.pos,{0,0},0,0,0.65f,std::max(4,(int)amt),std::max(1.0f,dur),0.2f}); } break;
             case VmAct::HAZARD: {
-                HazardType ht=HazardType::WEB; int val=(int)amt; float hw=0,hh=0; Vector2 hv{0,0};
-                float hx=px, hy=py;
+                HazardType ht=HazardType::WEB; int val=(int)amt; float hw=0,hh=0,hx=px,hy=py; Vector2 hv{0,0};
                 if (r.strArg=="darkweb") ht=HazardType::DARK_WEB;
                 else if (r.strArg=="frost") { ht=HazardType::FROST; CapTeamHazard(hazards,f.team,ht,4); }
                 else if (r.strArg=="acid") ht=HazardType::ACID;
@@ -411,8 +415,6 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
                 else if (r.strArg=="ppois") ht=HazardType::POTION_POISON;
                 else if (r.strArg=="slime") { ht=HazardType::SLIME_BLOB; float a=RandF(0,2*PI); hv={cosf(a)*5.5f,sinf(a)*5.5f}; }
                 else if (r.strArg=="rail") { ht=HazardType::RAIL; CapTeamHazard(hazards,f.team,ht,2); bool hz=(rand()%2==0); hx=hz?0.0f:px; hy=hz?py:0.0f; hw=hz?bounds.width:0.7f; hh=hz?0.7f:bounds.height; }
-                else if (r.strArg=="web") CapTeamHazard(hazards,f.team,ht,3);
-                if (ht==HazardType::DARK_WEB) CapTeamHazard(hazards,f.team,ht,3);
                 if (hazards.size()<64) hazards.push_back({ht,f.team,idx,{hx,hy},hv,hw,hh,std::max(0.45f,rad),val,std::max(0.4f,dur),0});
                 break;
             }
@@ -422,89 +424,21 @@ void ArenaMatch::ExecuteVmRule(int idx, const ScriptRule& r, int otherIdx, const
             case VmAct::DRAW_FX: AddText(f.pos,r.strArg.empty()?"FX!":r.strArg,f.def->color); break;
             case VmAct::METEOR: {
                 float mr=std::max(1.2f,rad); int md=std::max(1,(int)roundf(amt));
-                for (int k=0;k<std::min(12,cnt);k++) {
-                    Vector2 mp=(k==0&&r.x!="x")?Vector2{px,py}:((k==0&&tIdx>=0)?fighters[tIdx].pos:Vector2{RandF(-5.8f,5.8f),RandF(-5.8f,5.8f)});
-                    shockwaves.push_back({mp,0.3f,mr,{249,115,22,255},0.45f,0.45f}); SpawnParticles(mp,{255,140,40,255},16,8.0f);
-                    for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-mp.x,fighters[j].pos.y-mp.y)<mr+fighters[j].r*0.5f) Damage(j,md,idx,nullptr,true,r.ignoreShield,audio,soundOn);
-                }
+                for (int k=0;k<std::min(12,cnt);k++) { Vector2 mp=(k==0&&tIdx>=0)?fighters[tIdx].pos:Vector2{RandF(-5.8f,5.8f),RandF(-5.8f,5.8f)}; shockwaves.push_back({mp,0.3f,mr,Pal::Orange,0.45f,0.45f}); SpawnParticles(mp,Pal::Orange,14,7); for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-mp.x,fighters[j].pos.y-mp.y)<mr+fighters[j].r*0.5f) Damage(j,md,idx,nullptr,true,r.ignoreShield,audio,soundOn); }
                 if (!demo) Audio_Play(audio,SFX_BOOM,soundOn); break;
             }
             case VmAct::CHAIN_LIGHTNING: {
-                int ld=std::max(1,(int)roundf(amt)), jumps=std::max(1,std::min(6,cnt));
-                Vector2 prev=f.pos; std::vector<int> hit;
-                for (int k=0;k<jumps;k++) {
-                    int nxt=-1; float bd=1e9f;
-                    for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&std::find(hit.begin(),hit.end(),j)==hit.end()) {
-                        float d=hypotf(fighters[j].pos.x-prev.x,fighters[j].pos.y-prev.y); if (d<bd) { bd=d; nxt=j; }
-                    }
-                    if (nxt<0) break; hit.push_back(nxt);
-                    lasers.push_back({f.team,idx,prev,fighters[nxt].pos,0.28f,0,{125,211,252,255},{}});
-                    Damage(nxt,ld,idx,"ZAP!",true,r.ignoreShield,audio,soundOn);
-                    if (dur>0.05f&&fighters[nxt].hp>0) fighters[nxt].stun=std::max(fighters[nxt].stun,dur);
-                    prev=fighters[nxt].pos;
-                }
+                int ld=std::max(1,(int)roundf(amt)), jumps=std::max(1,std::min(6,cnt)); Vector2 prev=f.pos; std::vector<int> hit;
+                for (int k=0;k<jumps;k++) { int nxt=-1; float bd=1e9f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&std::find(hit.begin(),hit.end(),j)==hit.end()) { float d=hypotf(fighters[j].pos.x-prev.x,fighters[j].pos.y-prev.y); if (d<bd) { bd=d; nxt=j; } } if (nxt<0) break; hit.push_back(nxt); lasers.push_back({f.team,idx,prev,fighters[nxt].pos,0.28f,0,Pal::Cyan,{}}); Damage(nxt,ld,idx,"ZAP!",true,r.ignoreShield,audio,soundOn); if (dur>0.05f&&fighters[nxt].hp>0) fighters[nxt].stun=std::max(fighters[nxt].stun,dur); prev=fighters[nxt].pos; }
                 if (!demo) Audio_Play(audio,SFX_LASER,soundOn); break;
             }
-            case VmAct::SHIELD_BURST: {
-                int sh=std::max(1,(int)roundf(amt)); f.shield+=sh; float sr=std::max(2.0f,rad);
-                shockwaves.push_back({f.pos,f.r,sr,{56,189,248,255},0.4f,0.4f});
-                for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<sr)
-                    Damage(j,std::max(4,f.shield/3),idx,nullptr,false,r.ignoreShield,audio,soundOn);
-                AddText(f.pos,"SCUDO!",{56,189,248,255}); break;
-            }
-            case VmAct::VAMPIRIC_AURA: {
-                float ar=std::max(1.5f,rad); int ad=std::max(1,(int)roundf(amt)), drained=0;
-                shockwaves.push_back({f.pos,f.r,ar,{210,38,86,255},0.35f,0.35f});
-                for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<ar) {
-                    lasers.push_back({f.team,idx,fighters[j].pos,f.pos,0.22f,0,{220,38,90,255},{}});
-                    Damage(j,ad,idx,nullptr,false,r.ignoreShield,audio,soundOn); drained+=ad;
-                }
-                if (drained>0) { f.hp=std::min(f.maxHp,f.hp+drained); char hb[20]; std::snprintf(hb,20,"+%d HP",drained); AddText(f.pos,hb,{46,229,121,255}); }
-                break;
-            }
-            case VmAct::ORBIT_SAW: f.blades=std::min(16,std::max(1,f.blades+cnt)); AddText(f.pos,"+LAME!",{220,245,255,255}); break;
-            case VmAct::MAGNET_FIELD: {
-                float mr=std::max(2.0f,rad), sp=(spd!=0)?spd:16.0f;
-                shockwaves.push_back({f.pos,0.4f,mr,{192,132,252,255},0.35f,0.35f});
-                for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0) {
-                    Vector2 d={f.pos.x-fighters[j].pos.x,f.pos.y-fighters[j].pos.y}; float l=hypotf(d.x,d.y);
-                    if (l>0.1f&&l<mr) fighters[j].drift={(d.x/l)*sp,(d.y/l)*sp};
-                }
-                for (auto& pr:projectiles) if (pr.team!=f.team) {
-                    Vector2 d={f.pos.x-pr.pos.x,f.pos.y-pr.pos.y}; float l=hypotf(d.x,d.y);
-                    if (l>0.1f&&l<mr) { pr.vel.x+=(d.x/l)*sp; pr.vel.y+=(d.y/l)*sp; }
-                }
-                break;
-            }
-            case VmAct::CONFUSE: if (tIdx>=0) { fighters[tIdx].confuseTimer=std::max(fighters[tIdx].confuseTimer,std::max(0.5f,dur)); AddText(fighters[tIdx].pos,"CONFUSO!",{244,114,182,255}); } break;
-            case VmAct::SWAP_POS: if (tIdx>=0) {
-                Vector2 tmp=f.pos; f.pos=fighters[tIdx].pos; fighters[tIdx].pos=tmp;
-                shockwaves.push_back({f.pos,0.4f,2.8f,f.def->color,0.35f,0.35f}); shockwaves.push_back({fighters[tIdx].pos,0.4f,2.8f,fighters[tIdx].def->color,0.35f,0.35f});
-                AddText(f.pos,"SCAMBIO!",{250,204,21,255});
-            } break;
-            case VmAct::GIANT_MODE: if (f.giantTimer<=0.0f) {
-                float sc=std::max(1.2f,std::min(2.2f,rad>1.0f?rad:1.5f)); int db=(int)roundf(amt);
-                f.giantScale=sc; f.giantDmgBonus=db; f.r*=sc; f.bonusDmg+=db; f.giantTimer=std::max(1.0f,dur);
-                AddText(f.pos,"GIGANTE!",{251,146,60,255});
-            } break;
-            case VmAct::MIRROR_CLONE: {
-                int mc=0; for (const auto& ft:fighters) if (ft.team==f.team&&ft.hp>0) mc++;
-                for (int k=0;k<std::min(4,cnt)&&mc<20;k++,mc++) {
-                    Fighter m=MakeFighter(f.def,nullptr,f.team,f.pos.x+RandF(-0.9f,0.9f),f.pos.y+RandF(-0.9f,0.9f),RandF(0,2*PI),true);
-                    m.maxHp=std::max(15,(int)roundf(amt)); m.hp=m.maxHp; m.r=f.r*0.78f; fighters.push_back(m);
-                }
-                AddText(f.pos,"CLONE SPECCHIO!",{34,211,238,255}); break;
-            }
-            case VmAct::HOMING_MISSILE: {
-                float sp=(cnt>1)?0.30f:0.0f, pspd=(spd>2)?spd:13.0f, er=std::max(1.2f,rad); int pd=std::max(1,(int)roundf(amt));
-                if (projectiles.size()<2500) for (int k=0;k<cnt;k++) { float a=ang+(k-(cnt-1)*0.5f)*sp; projectiles.push_back({f.team,idx,{f.pos.x+cosf(a)*(f.r+0.3f),f.pos.y+sinf(a)*(f.r+0.3f)},{cosf(a)*pspd,sinf(a)*pspd},pd,f.def->color,0.32f,r.bnc,3.8f,true,false,false,false,false,true,er,{}}); }
-                if (!demo) Audio_Play(audio,SFX_SHOOT,soundOn); break;
-            }
-            case VmAct::CLEANSE_HEAL: {
-                f.poison=0; f.slow=0; f.stun=0; f.confuseTimer=0;
-                int ch=std::max(1,(int)roundf(amt)); f.hp=std::min(f.maxHp,f.hp+ch);
-                AddText(f.pos,"PURIFICATO!",{46,229,121,255}); break;
-            }
+            case VmAct::SHIELD_BURST: { f.shield+=std::max(1,(int)roundf(amt)); float sr=std::max(2.0f,rad); shockwaves.push_back({f.pos,f.r,sr,Pal::Cyan,0.4f,0.4f}); for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<sr) Damage(j,std::max(4,f.shield/3),idx,nullptr,false,r.ignoreShield,audio,soundOn); break; }
+            case VmAct::VAMPIRIC_AURA: { float ar=std::max(1.5f,rad); int ad=std::max(1,(int)roundf(amt)), dr=0; shockwaves.push_back({f.pos,f.r,ar,Pal::Pink,0.35f,0.35f}); for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.pos.x,fighters[j].pos.y-f.pos.y)<ar) { lasers.push_back({f.team,idx,fighters[j].pos,f.pos,0.2f,0,Pal::Pink,{}}); Damage(j,ad,idx,nullptr,false,r.ignoreShield,audio,soundOn); dr+=ad; } if (dr>0) f.hp=std::min(f.maxHp,f.hp+dr); break; }
+            case VmAct::ORBIT_SAW: f.blades=std::min(16,std::max(1,f.blades+cnt)); break;
+            case VmAct::MAGNET_FIELD: { float mr=std::max(2.0f,rad), sp=(spd!=0)?spd:16.0f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0) { Vector2 d={f.pos.x-fighters[j].pos.x,f.pos.y-fighters[j].pos.y}; float l=hypotf(d.x,d.y); if (l>0.1f&&l<mr) fighters[j].drift={(d.x/l)*sp,(d.y/l)*sp}; } break; }
+            case VmAct::SWAP_POS: if (tIdx>=0) { Vector2 tmp=f.pos; f.pos=fighters[tIdx].pos; fighters[tIdx].pos=tmp; } break;
+            case VmAct::GIANT_MODE: if (f.giantTimer<=0.0f) { float sc=std::max(1.2f,std::min(2.2f,rad>1.0f?rad:1.5f)); int db=(int)roundf(amt); f.giantScale=sc; f.giantDmgBonus=db; f.r*=sc; f.bonusDmg+=db; f.giantTimer=std::max(1.0f,dur); } break;
+            case VmAct::CLEANSE_HEAL: { f.poison=0; f.slow=0; f.stun=0; f.confuseTimer=0; f.hp=std::min(f.maxHp,f.hp+std::max(1,(int)roundf(amt))); break; }
             default: break;
         }
     }
@@ -523,31 +457,19 @@ void ArenaMatch::TriggerVmEvent(int idx, VmTrig trig, int otherIdx, const GameAu
         }
     }
 }
-
-void ArenaMatch::RunWallAbility(int idx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
-    (void)idx; (void)bdef; (void)audio; (void)soundOn;
-}
-
 void ArenaMatch::OnWallBounce(int idx, const GameAudio* audio, bool soundOn) {
     if (!demo) Audio_Play(audio,SFX_BOUNCE,soundOn);
     fighters[idx].bounceCount++;
-    TriggerVmEvent(idx, VmTrig::ON_WALL, -1, audio, soundOn); if (!demo) PyVmCall(this,idx,"on_wall",-1,0,audio,soundOn);
+    TriggerVmEvent(idx, VmTrig::ON_WALL, -1, audio, soundOn);
+    if (!demo) PyVmCall(this, idx, "on_wall", -1, 0, audio, soundOn);
 }
-
 void ArenaMatch::CheckOrbitHits(int idx, float dist, int dmg, int count, int slotBase, const GameAudio* audio, bool soundOn) {
     const auto& f=fighters[idx];
     for (int i=0;i<count;i++) {
         float a=f.angle+i*(2*PI/std::max(1,count)); Vector2 b={f.pos.x+cosf(a)*dist,f.pos.y+sinf(a)*dist};
-        for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-b.x,fighters[j].pos.y-b.y)<fighters[j].r+0.45f&&CooldownReady(idx,j,slotBase+i,0.34f)) {
-            Damage(j,dmg,idx,nullptr,false,false,audio,soundOn); if (!demo) Audio_Play(audio,SFX_BLADE,soundOn);
-        }
+        for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-b.x,fighters[j].pos.y-b.y)<fighters[j].r+0.45f&&CooldownReady(idx,j,slotBase+i,0.34f)) Damage(j,dmg,idx,nullptr,false,false,audio,soundOn);
     }
 }
-
-void ArenaMatch::ApplyBallContactEffect(int atkIdx, int defIdx, const BallDef* bdef, const GameAudio* audio, bool soundOn) {
-    (void)atkIdx; (void)defIdx; (void)bdef; (void)audio; (void)soundOn;
-}
-
 void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool soundOn) {
     auto& atk=fighters[atkIdx]; atk.hitCount++;
     int baseDmg=atk.fusedDef?(int)roundf((atk.def->dmg+atk.fusedDef->dmg)*0.65f):atk.def->dmg;
@@ -555,37 +477,31 @@ void ArenaMatch::ContactHit(int atkIdx, int defIdx, const GameAudio* audio, bool
     if (atk.dashBoost>0) { dmg+=6; heavy=true; atk.dashBoost=0; }
     if (NoContactBall(*atk.def)||(atk.fusedDef&&NoContactBall(*atk.fusedDef))) dmg=0;
     if (dmg>0) Damage(defIdx,dmg,atkIdx,nullptr,heavy,false,audio,soundOn);
-    TriggerVmEvent(atkIdx,VmTrig::ON_HIT,defIdx,audio,soundOn); if (!demo) PyVmCall(this,atkIdx,"on_hit",defIdx,0,audio,soundOn);
+    TriggerVmEvent(atkIdx,VmTrig::ON_HIT,defIdx,audio,soundOn);
+    if (!demo) PyVmCall(this, atkIdx, "on_hit", defIdx, 0, audio, soundOn);
 }
-
 void ArenaMatch::RunTickAbility(int idx, const BallDef* bdef, float& timer, float dt, int tIdx, const GameAudio* audio, bool soundOn) {
-    (void)tIdx;
-    if (!bdef) return; auto& f=fighters[idx]; const std::string& sty=bdef->visualStyle; timer+=dt;
+    (void)tIdx; if (!bdef) return; auto& f=fighters[idx]; const std::string& sty=bdef->visualStyle; timer+=dt;
     int wdmg = std::max(4, bdef->dmg + f.bonusDmg);
     if (f.blades>0) CheckOrbitHits(idx,f.r+0.65f,wdmg,f.blades,700,audio,soundOn);
     if (sty=="orbit") CheckOrbitHits(idx,f.r+1.35f,wdmg,3,200,audio,soundOn);
     else if (sty=="axe") CheckOrbitHits(idx,f.r+0.8f,wdmg,1,300,audio,soundOn);
     else if (sty=="spear") CheckOrbitHits(idx,f.r+1.0f,wdmg,1,400,audio,soundOn);
     else if (sty=="saw") CheckOrbitHits(idx,f.r+0.7f,wdmg,3,450,audio,soundOn);
-    else if (sty=="snake") {
-        f.tail.insert(f.tail.begin(),f.pos); size_t ml=(size_t)std::min(24,5+(int)(time*0.8f)); while (f.tail.size()>ml) f.tail.pop_back();
-        if (timer>=0.38f) { timer=0; for (size_t k=4;k<f.tail.size();k+=4) for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.tail[k].x,fighters[j].pos.y-f.tail[k].y)<fighters[j].r+0.4f) Damage(j,std::max(4,wdmg/2),idx,nullptr,false,false,audio,soundOn); }
-    }
+    else if (sty=="snake") { f.tail.insert(f.tail.begin(),f.pos); size_t ml=(size_t)std::min(24,5+(int)(time*0.8f)); while (f.tail.size()>ml) f.tail.pop_back(); if (timer>=0.38f) { timer=0; for (size_t k=4;k<f.tail.size();k+=4) for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=f.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-f.tail[k].x,fighters[j].pos.y-f.tail[k].y)<fighters[j].r+0.4f) Damage(j,std::max(4,wdmg/2),idx,nullptr,false,false,audio,soundOn); } }
 }
-
 void ArenaMatch::BrawlControl(int idx, Vector2 moveDir, float aimAng, bool fire, const GameAudio* audio, bool soundOn) {
     if (idx < 0 || idx >= (int)fighters.size()) return;
     auto& f = fighters[idx]; if (f.hp <= 0 || ended) return;
     f.brawler = true; f.brawlMove = moveDir; f.look = aimAng;
     if (fire && f.brawlAttackCd <= 0.0f && f.stun <= 0.0f) {
-        f.brawlAttackCd = 0.52f;
-        int dmg = std::max(6, f.def->dmg + f.bonusDmg);
+        f.brawlAttackCd = 0.45f;
+        int dmg = std::max(7, f.def->dmg + f.bonusDmg);
         projectiles.push_back({ f.team, idx, { f.pos.x + cosf(aimAng) * (f.r + 0.3f), f.pos.y + sinf(aimAng) * (f.r + 0.3f) },
-            { cosf(aimAng) * 15.5f, sinf(aimAng) * 15.5f }, dmg, f.def->color, 0.30f, 0, 2.2f, false, false, false, false, false, false, 2.0f, {} });
+            { cosf(aimAng) * 16.0f, sinf(aimAng) * 16.0f }, dmg, f.def->color, 0.30f, 0, 2.2f, false, false, false, false, false, false, 2.0f, {} });
         if (!demo) Audio_Play(audio, SFX_SHOOT, soundOn);
     }
 }
-
 void ArenaMatch::UpdateFx(float dt) {
     for (int i=(int)particles.size()-1;i>=0;i--) { particles[i].pos.x+=particles[i].vel.x*dt; particles[i].pos.y+=particles[i].vel.y*dt; particles[i].y+=particles[i].vy*dt; particles[i].vy-=14.0f*dt; if (particles[i].y<0.1f) particles[i].y=0.1f; particles[i].life-=dt; if (particles[i].life<=0) particles.erase(particles.begin()+i); }
     for (int i=(int)shockwaves.size()-1;i>=0;i--) { shockwaves[i].life-=dt; shockwaves[i].r+=(shockwaves[i].maxR-shockwaves[i].r)*std::min(1.0f,dt*11); if (shockwaves[i].life<=0) shockwaves.erase(shockwaves.begin()+i); }
@@ -595,8 +511,19 @@ void ArenaMatch::UpdateFx(float dt) {
 
 void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     if (ended) return; if (hitstop>0) { hitstop-=dt; return; }
-    dt*=timeMul; time+=dt; if (time>35&&!suddenDeath&&!demo&&!training) suddenDeath=true;
-    if (!demo&&!training&&!ended&&time>90.0f) {
+    dt*=timeMul; time+=dt;
+    if (!showdown && time>35&&!suddenDeath&&!demo&&!training) suddenDeath=true;
+    if (showdown) {
+        if (time > 8.0f) gasRadius = std::max(3.2f, gasRadius - dt * 0.42f);
+        gasTick += dt;
+        if (gasTick >= 1.0f) {
+            gasTick = 0.0f;
+            for (int i = 0; i < (int)fighters.size(); i++) if (fighters[i].hp > 0 && hypotf(fighters[i].pos.x, fighters[i].pos.y) > gasRadius) {
+                Damage(i, 8, -1, "GAS!", false, true, audio, soundOn);
+            }
+        }
+    }
+    if (!demo&&!training&&!showdown&&!ended&&time>90.0f) {
         float a=0, e=0; for (const auto& f:fighters) if (f.hp>0) { (f.team==0?a:e)+=(float)f.hp/(float)std::max(1,f.maxHp); }
         winnerTeam=(a>=e)?0:1; ended=true; return;
     }
@@ -610,6 +537,8 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     for (size_t idx=0;idx<countNow;idx++) {
         auto& f=fighters[idx]; if (f.hp<=0) continue;
         if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }
+        f.inBush = false;
+        if (showdown) for (const auto& bz : bushes) if (CheckCollisionPointRec(f.pos, bz.rect)) { f.inBush = true; break; }
         float fdt=dt*getTS(f.team);
         if (!f.startDone) { f.startDone=true; TriggerVmEvent((int)idx,VmTrig::ON_START,-1,audio,soundOn); if (!demo) PyVmCall(this,(int)idx,"on_start",-1,0,audio,soundOn); }
         size_t rn=f.runtimeRules.size();
@@ -654,9 +583,19 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
             if (!f.brawler) { f.sqX=0.84f; f.sqY=1.18f; float ang=atan2f(f.vel.y,f.vel.x)+RandF(-0.14f,0.14f); float spd=BaseSpeed(f)*(f.dashBoost>0?f.boostMul:1.0f); f.vel={cosf(ang)*spd,sinf(ang)*spd}; OnWallBounce((int)idx,audio,soundOn); }
             else if (f.wallBounceCd<=0.0f) { f.wallBounceCd=0.65f; OnWallBounce((int)idx,audio,soundOn); }
         }
+        // Raccolta Power Cubes in Showdown
+        for (int ci=(int)cubes.size()-1;ci>=0;ci--) {
+            if (hypotf(f.pos.x-cubes[ci].pos.x,f.pos.y-cubes[ci].pos.y)<f.r+0.78f) {
+                f.cubes++; f.maxHp+=20; f.hp=std::min(f.maxHp,f.hp+20); f.bonusDmg+=std::max(1,f.def->dmg/8+1);
+                AddText(f.pos,"CUBO +1!",Pal::Green);
+                cubes.erase(cubes.begin()+ci);
+                if (!demo) Audio_Play(audio,SFX_CLICK,soundOn);
+            }
+        }
         f.angle+=fdt*((f.def->visualStyle=="axe"&&f.hp<f.maxHp*0.5f)?9.5f:4.2f);
         RunTickAbility((int)idx,f.def,f.timerA,fdt,tIdx,audio,soundOn);
-        if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn); if (!demo) PyVmCall(this,(int)idx,"on_update",tIdx,fdt,audio,soundOn);
+        if (f.fusedDef) RunTickAbility((int)idx,f.fusedDef,f.timerB,fdt,tIdx,audio,soundOn);
+        if (!demo) PyVmCall(this,(int)idx,"on_update",tIdx,fdt,audio,soundOn);
     }
     for (int i=(int)blackHoles.size()-1;i>=0;i--) {
         auto& bh=blackHoles[i]; bh.life-=dt; bh.tick-=dt; if (bh.life<=0) { blackHoles.erase(blackHoles.begin()+i); continue; }
@@ -684,26 +623,22 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     }
     for (int i=(int)projectiles.size()-1;i>=0;i--) {
         auto& p=projectiles[i]; float pdt=dt*getTS(p.team);
-        for (const auto& bh:blackHoles) if (bh.team!=p.team) { Vector2 d={bh.pos.x-p.pos.x,bh.pos.y-p.pos.y}; float dist=hypotf(d.x,d.y); if (dist>0.2f&&dist<bh.rad*1.6f) { p.vel.x+=(d.x/dist)*bh.force*1.4f*pdt; p.vel.y+=(d.y/dist)*bh.force*1.4f*pdt; } }
         if (p.homing) {
             int best=-1; float bd=1e9f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=p.team&&fighters[j].hp>0) { float d=hypotf(fighters[j].pos.x-p.pos.x,fighters[j].pos.y-p.pos.y); if (d<bd) { bd=d; best=j; } }
             if (best>=0) { float a=atan2f(fighters[best].pos.y-p.pos.y,fighters[best].pos.x-p.pos.x); p.vel.x+=(cosf(a)*10.5f-p.vel.x)*std::min(1.0f,pdt*4.5f); p.vel.y+=(sinf(a)*10.5f-p.vel.y)*std::min(1.0f,pdt*4.5f); }
         }
         p.pos.x+=p.vel.x*pdt; p.pos.y+=p.vel.y*pdt; p.life-=pdt;
         if (p.bounces>0) { if (p.pos.x<bounds.x+p.r||p.pos.x>bounds.x+bounds.width-p.r) { p.vel.x*=-1; p.bounces--; } if (p.pos.y<bounds.y+p.r||p.pos.y>bounds.y+bounds.height-p.r) { p.vel.y*=-1; p.bounces--; } }
-        for (const auto& tw:tempWalls) if (CheckCollisionCircleRec(p.pos,p.r,tw.rect)) { if (tw.reflectProj) { p.vel.x*=-1; p.vel.y*=-1; } else p.life=0; }
         bool hit=false;
-        for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=p.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-p.pos.x,fighters[j].pos.y-p.pos.y)<fighters[j].r+p.r) {
+        for (const auto& tw:tempWalls) if (CheckCollisionCircleRec(p.pos,p.r,tw.rect)) { if (tw.reflectProj && p.bounces>0) { p.vel.x*=-1; p.vel.y*=-1; p.bounces--; } else { hit=true; break; } }
+        for (int bi=(int)boxes.size()-1;bi>=0 && !hit;bi--) if (hypotf(boxes[bi].pos.x-p.pos.x,boxes[bi].pos.y-p.pos.y)<0.72f+p.r) { DamageBox(bi,p.dmg,audio,soundOn); hit=true; break; }
+        for (int j=0;j<(int)fighters.size() && !hit;j++) if (fighters[j].team!=p.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-p.pos.x,fighters[j].pos.y-p.pos.y)<fighters[j].r+p.r) {
             if (p.pierce&&std::find(p.hitIds.begin(),p.hitIds.end(),j)!=p.hitIds.end()) continue;
             p.hitIds.push_back(j); Damage(j,p.dmg,p.ownerIdx,nullptr,p.hookPull,false,audio,soundOn);
             if (p.poisonHit) fighters[j].poison=std::max(fighters[j].poison,3.0f);
             if (p.hookPull&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()) { Vector2 d={fighters[p.ownerIdx].pos.x-fighters[j].pos.x,fighters[p.ownerIdx].pos.y-fighters[j].pos.y}; float l=hypotf(d.x,d.y); if (l>0.1f) fighters[j].drift={(d.x/l)*14.0f,(d.y/l)*14.0f}; fighters[j].slow=std::max(fighters[j].slow,0.8f); }
             if (p.healOwner&&p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) fighters[p.ownerIdx].hp=std::min(fighters[p.ownerIdx].maxHp,fighters[p.ownerIdx].hp+7);
-            if (p.explodeOnHit) {
-                shockwaves.push_back({p.pos,0.3f,p.explodeRad,{255,150,50,255},0.35f,0.35f}); SpawnParticles(p.pos,p.color,14,6.5f);
-                for (int k=0;k<(int)fighters.size();k++) if (k!=j&&fighters[k].team!=p.team&&fighters[k].hp>0&&hypotf(fighters[k].pos.x-p.pos.x,fighters[k].pos.y-p.pos.y)<p.explodeRad) Damage(k,std::max(2,p.dmg/2),p.ownerIdx,nullptr,false,false,audio,soundOn);
-                if (!demo) Audio_Play(audio,SFX_BOOM,soundOn);
-            }
+            if (p.explodeOnHit) { shockwaves.push_back({p.pos,0.3f,p.explodeRad,{255,150,50,255},0.35f,0.35f}); for (int k=0;k<(int)fighters.size();k++) if (k!=j&&fighters[k].team!=p.team&&fighters[k].hp>0&&hypotf(fighters[k].pos.x-p.pos.x,fighters[k].pos.y-p.pos.y)<p.explodeRad) Damage(k,std::max(2,p.dmg/2),p.ownerIdx,nullptr,false,false,audio,soundOn); }
             if (p.ownerIdx>=0&&p.ownerIdx<(int)fighters.size()&&fighters[p.ownerIdx].hp>0) { TriggerVmEvent(p.ownerIdx, VmTrig::ON_PROJ_HIT, j, audio, soundOn); if (!demo) PyVmCall(this,p.ownerIdx,"on_proj_hit",j,0,audio,soundOn); }
             if (!p.pierce) { hit=true; break; }
         }
@@ -715,14 +650,15 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
         if ((h.type==HazardType::TURRET||h.type==HazardType::CANNON||h.type==HazardType::GRAVE_STONE)&&h.tick<=0) {
             h.tick=(h.type==HazardType::TURRET)?0.75f:((h.type==HazardType::CANNON)?1.1f:1.4f);
             int best=-1; float bd=1e9f; for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0) { float d=hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y); if (d<bd) { bd=d; best=j; } }
-            if (best>=0) { float a=atan2f(fighters[best].pos.y-h.pos.y,fighters[best].pos.x-h.pos.x), sp=(h.type==HazardType::TURRET)?14.0f:((h.type==HazardType::CANNON)?11.0f:8.0f); projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*sp,sinf(a)*sp},h.val>0?h.val:(h.type==HazardType::CANNON?8:5),h.type==HazardType::TURRET?Color{248,113,113,255}:Color{200,220,255,255},h.type==HazardType::CANNON?0.32f:0.20f,0,2.5f,h.type==HazardType::GRAVE_STONE,false,false,false,false,false,2.0f,{}}); }
+            if (best>=0) { float a=atan2f(fighters[best].pos.y-h.pos.y,fighters[best].pos.x-h.pos.x), sp=(h.type==HazardType::TURRET)?14.0f:((h.type==HazardType::CANNON)?11.0f:8.0f); projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*sp,sinf(a)*sp},h.val>0?h.val:(h.type==HazardType::CANNON?8:5),Pal::Cyan,h.type==HazardType::CANNON?0.32f:0.20f,0,2.5f,h.type==HazardType::GRAVE_STONE,false,false,false,false,false,2.0f,{}}); }
         }
         if (h.type==HazardType::BOMB) {
             bool prox=false; if (h.life<0.95f) for (const auto& ft:fighters) if (ft.team!=h.team&&ft.hp>0&&hypotf(ft.pos.x-h.pos.x,ft.pos.y-h.pos.y)<2.2f) { prox=true; break; }
             if (h.life<=0||prox) {
-                Color bc=(h.val==1)?Color{96,165,250,255}:Color{255,145,45,255}; SpawnParticles(h.pos,bc,24,7.0f); shockwaves.push_back({h.pos,0.5f,3.4f,bc,0.35f,0.35f});
-                if (!demo) { Audio_Play(audio,SFX_BOOM,soundOn); shake=0.25f; }
+                Color bc=(h.val==1)?Color{96,165,250,255}:Pal::Orange; SpawnParticles(h.pos,bc,20,7.0f); shockwaves.push_back({h.pos,0.5f,3.4f,bc,0.35f,0.35f});
+                if (!demo) { Audio_Play(audio,SFX_BOOM,soundOn); shake=0.22f; }
                 for (int j=0;j<(int)fighters.size();j++) if (fighters[j].team!=h.team&&fighters[j].hp>0&&hypotf(fighters[j].pos.x-h.pos.x,fighters[j].pos.y-h.pos.y)<3.4f) { Damage(j,17,h.ownerIdx,nullptr,true,false,audio,soundOn); if (h.val==1) fighters[j].slow=1.2f; }
+                for (int bi=(int)boxes.size()-1;bi>=0;bi--) if (hypotf(boxes[bi].pos.x-h.pos.x,boxes[bi].pos.y-h.pos.y)<3.4f) DamageBox(bi,17,audio,soundOn);
                 if (h.val==1) for (int k=0;k<6;k++) { float a=k*PI/3; projectiles.push_back({h.team,h.ownerIdx,h.pos,{cosf(a)*11.5f,sinf(a)*11.5f},6,{147,197,253,255},0.24f,0,0.9f,false,false,false,false,false,false,2.0f,{}}); }
                 hazards.erase(hazards.begin()+i); continue;
             }
@@ -752,6 +688,13 @@ void ArenaMatch::Update(float dt, const GameAudio* audio, bool soundOn) {
     }
     UpdateFx(dt);
     for (auto& f:fighters) if (f.def->frozen) { f.vel={0,0}; f.pos=f.anchor; }
+    if (showdown) {
+        aliveTotal = AliveTeams();
+        bool pAlive = (!fighters.empty() && fighters[0].hp > 0);
+        if (!pAlive) { ended = true; winnerTeam = 1; showdownFinishRank = std::max(2, aliveTotal + 1); }
+        else if (aliveTotal <= 1) { ended = true; winnerTeam = 0; showdownFinishRank = 1; }
+        return;
+    }
     bool aa=false, ea=false; for (const auto& f:fighters) if (f.hp>0) { if (f.team==0) aa=true; else ea=true; }
     if (!aa||!ea) {
         if (demo) { const auto& db=GetBallCatalog(); int a=rand()%db.size(); while (db[a].deleted) a=(a+1)%db.size(); int b=(a+1+rand()%(db.size()-1))%db.size(); while (db[b].deleted||b==a) b=(b+1)%db.size(); Init({{&db[a],nullptr}},{{&db[b],nullptr}},true,false,0.3f,0,0,1,0); }
