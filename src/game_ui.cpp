@@ -239,7 +239,6 @@ void PallaGame::BuildSprite(const BallDef* def, bool force) {
     RenderBallSprite(def, rt, 0.9f, false); sprites[def->id] = rt;
 }
 const RenderTexture2D* PallaGame::GetSprite(const BallDef* def) const { auto it = sprites.find(def->id); return it == sprites.end() ? nullptr : &it->second; }
-Camera3D PallaGame::ArenaCam(float shake) const { return MakeArenaCamera(shake); }
 
 void PallaGame::Go(GameState s) { state = s; killCam = 0; killCamPlayed = false; SND(SFX_CLICK); }
 void PallaGame::RollDraftThree() {
