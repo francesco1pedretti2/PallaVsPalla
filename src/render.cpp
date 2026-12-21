@@ -91,7 +91,7 @@ static const ArenaThemeDef kThemes[4] = {
     { { 170, 236, 160, 255 }, { 26, 46, 30, 255 }, { 120, 240, 110, 255 }, { 6, 18, 10, 255 }, { 12, 36, 22, 255 }, { { 40, 170, 70, 40 }, { 120, 210, 60, 34 }, { 20, 130, 90, 36 }, { 90, 190, 110, 30 }, { 170, 220, 80, 24 } } }           // Foresta
 };
 static int g_theme = 0;
-void SetArenaTheme(int t) { g_theme = t < 0 ? 0 : (t > 3 ? 3 : t); }
+void SetArenaTheme(int t) { Pal::SetTheme(t); g_theme = t < 0 ? 0 : (t > 3 ? 3 : t); }
 
 static Model MakeLit(Mesh m) { Model md = LoadModelFromMesh(m); md.materials[0].shader = G.lit; return md; }
 
@@ -207,7 +207,19 @@ static void Ring(Vector3 c, float rIn, float rOut, Color col, float a0 = 0.0f, f
 static void GlowBB(const Camera3D& cam, Vector3 p, float size, Color c) { DrawBillboard(cam, G.glowTex, p, size, c); }
 
 Camera3D MakeArenaCamera(float shake) {
-    Camera3D cam{}; float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
+    Camera3D cam{}
+
+Camera3D MakeShowdownCamera(Vector2 follow, float shake) {
+    Camera3D cam{};
+    float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
+    float fx = std::max(-6.5f, std::min(6.5f, follow.x)), fz = std::max(-6.5f, std::min(6.5f, follow.y));
+    cam.position = { fx + ox, 20.5f, fz + 5.0f + oz };
+    cam.target = { fx + ox * 0.4f, 0.0f, fz + oz * 0.4f };
+    cam.up = { 0.0f, 1.0f, 0.0f };
+    cam.fovy = 45.0f; cam.projection = CAMERA_PERSPECTIVE;
+    return cam;
+}
+; float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
     cam.position = { ox, 23.0f, 0.01f + oz }; cam.target = { ox, 0.0f, oz }; cam.up = { 0.0f, 0.0f, -1.0f };
     cam.fovy = 43.0f; cam.projection = CAMERA_PERSPECTIVE; return cam;
 }
@@ -500,6 +512,28 @@ void RenderArena3D(const ArenaMatch& m, const Camera3D& cam, float t, const AimI
     SceneBegin(cam);
     BeginMode3D(cam);
     DrawStatic(m, t);
+    if (m.showdown) {
+        DrawPlane({ 0, -0.02f, 0 }, { m.bounds.width, m.bounds.height }, { 14, 22, 34, 255 });
+        for (const auto& b : m.bushes) {
+            DrawCube({ b.rect.x + b.rect.width * 0.5f, 0.14f, b.rect.y + b.rect.height * 0.5f }, b.rect.width, 0.28f, b.rect.height, { 16, 128, 66, 205 });
+            DrawCubeWires({ b.rect.x + b.rect.width * 0.5f, 0.14f, b.rect.y + b.rect.height * 0.5f }, b.rect.width, 0.28f, b.rect.height, { 40, 220, 110, 160 });
+        }
+        for (const auto& bx2 : m.boxes) {
+            DrawCube({ bx2.pos.x, 0.52f, bx2.pos.y }, 1.15f, 1.04f, 1.15f, { 186, 116, 42, 255 });
+            DrawCubeWires({ bx2.pos.x, 0.52f, bx2.pos.y }, 1.17f, 1.06f, 1.17f, { 255, 220, 110, 255 });
+        }
+        for (const auto& cb : m.cubes) {
+            float bob = 0.28f + 0.10f * sinf(t * 5.0f + cb.pos.x);
+            DrawCube({ cb.pos.x, bob, cb.pos.y }, 0.42f, 0.42f, 0.42f, { 50, 255, 120, 255 });
+            DrawCubeWires({ cb.pos.x, bob, cb.pos.y }, 0.46f, 0.46f, 0.46f, WHITE);
+        }
+        DrawCircle3D({ 0, 0.18f, 0 }, m.gasRadius, { 1, 0, 0 }, 90.0f, { 50, 255, 90, 240 });
+        for (int s = 0; s < 32; s++) {
+            float a = s * (2.0f * 3.14159265f / 32.0f);
+            DrawCylinder({ cosf(a) * (m.gasRadius + 1.8f), 0.05f, sinf(a) * (m.gasRadius + 1.8f) }, 2.2f, 2.2f, 1.5f, 8, { 30, 220, 65, 85 });
+        }
+    }
+
     DrawDecals(m, t);
     DrawSolids(m, t);
     DrawFightersScene(m, cam, t);
@@ -508,6 +542,10 @@ void RenderArena3D(const ArenaMatch& m, const Camera3D& cam, float t, const AimI
 }
 
 void RenderArenaOverlay(const ArenaMatch& m, const Camera3D& cam, const UI& ui) {
+    for (const auto& bx : m.boxes) if (bx.hp < bx.maxHp) {
+        Vector2 sp = GetWorldToScreen({ bx.pos.x, 1.4f, bx.pos.y }, cam);
+        ui.Bar({ sp.x / ui.scale - 24, sp.y / ui.scale, 48, 6 }, (float)bx.hp / (float)bx.maxHp, Pal::Gold, { 20, 20, 20, 220 });
+    }
     for (const auto& h : m.hazards) {
         if (h.type == HazardType::DICE || h.type == HazardType::WDC_CELL) {
             Vector2 sp = GetWorldToScreen({ h.pos.x, 0.90f, h.pos.y }, cam);
@@ -558,6 +596,15 @@ void DrawSprite(RenderTexture2D rt, Rectangle dst, Color tint) {
 // ============================================================================
 //  Sfondo UI
 // ============================================================================
+
+struct _FW { const char* w; float x, y, vx, vy, sz; int c; bool init; };
+static _FW g_fw[] = {
+    {"01001",0,0,28,20,17,0,false}, {"CYBER",0,0,-24,18,18,1,false}, {"PIXEL",0,0,20,-22,19,2,false},
+    {"GLITCH",0,0,-26,-16,20,0,false}, {"PALLA",0,0,22,25,22,1,false}, {"ARENA",0,0,-19,24,17,2,false},
+    {"PYTHON",0,0,30,-18,18,0,false}, {"BOSS",0,0,-22,-24,20,1,false}, {"NEON",0,0,18,28,16,2,false},
+    {"3D",0,0,-30,14,21,0,false}, {"CUBE",0,0,24,-28,17,1,false}, {"KO",0,0,26,16,22,1,false}
+};
+
 void DrawBackdrop(const UI& ui, float t) {
     const ArenaThemeDef& th = kThemes[g_theme];
     DrawRectangleGradientV(0, 0, (int)std::ceil(ui.W), (int)std::ceil(ui.H), th.bgTop, th.bgBot);
@@ -569,6 +616,16 @@ void DrawBackdrop(const UI& ui, float t) {
         DrawTexturePro(ui.glow, { 0, 0, (float)ui.glow.width, (float)ui.glow.height }, dst, { 0, 0 }, 0.0f, cols[i]);
     }
     EndBlendMode();
+    static float _lt = 0; float _dt = (t > _lt && t - _lt < 0.2f) ? (t - _lt) : 0.016f; _lt = t;
+    Color _cs[3] = { Pal::Cyan, Pal::Pink, Pal::Blue };
+    for (auto& fw : g_fw) {
+        if (!fw.init) { fw.init = true; fw.x = (float)(rand() % std::max(100, (int)ui.W - 120)); fw.y = (float)(rand() % std::max(100, (int)ui.H - 40)); }
+        fw.x += fw.vx * _dt; fw.y += fw.vy * _dt;
+        float tw = ui.Measure(fw.w, fw.sz, true).x;
+        if (fw.x <= 4 || fw.x + tw >= ui.W - 4) { fw.vx *= -1; fw.x = std::max(4.0f, std::min(ui.W - tw - 4, fw.x)); }
+        if (fw.y <= 4 || fw.y + fw.sz >= ui.H - 4) { fw.vy *= -1; fw.y = std::max(4.0f, std::min(ui.H - fw.sz - 4, fw.y)); }
+        ui.Text(fw.w, fw.x, fw.y, fw.sz, { _cs[fw.c].r, _cs[fw.c].g, _cs[fw.c].b, 48 }, true);
+    }
 }
 
 void DrawVignette(const UI& ui, unsigned char alpha) {
@@ -576,4 +633,6 @@ void DrawVignette(const UI& ui, unsigned char alpha) {
     Color o = { 0, 0, 0, alpha }, z = { 0, 0, 0, 0 };
     DrawRectangleGradientH(0, 0, bw, h, o, z); DrawRectangleGradientH(w - bw, 0, bw, h, z, o);
     DrawRectangleGradientV(0, 0, w, bh, o, z); DrawRectangleGradientV(0, h - bh, w, bh, z, o);
+    Color _sc = { 0, 0, 0, (unsigned char)std::min(40, (int)alpha / 2 + 10) };
+    for (int _y = 0; _y < h; _y += 3) DrawRectangle(0, _y, w, 1, _sc);
 }
