@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "rlgl.h"
 #include "font_data.h"
 #include <algorithm>
 #include <cctype>
@@ -280,5 +281,15 @@ bool UI::Slider(Rectangle r, float& v, float mn, float mx, Color accent, bool in
     return false;
 }
 
-void UI::ScissorBegin(Rectangle r) const { BeginScissorMode((int)(r.x * scale), (int)(r.y * scale), std::max(1, (int)(r.width * scale)), std::max(1, (int)(r.height * scale))); }
-void UI::ScissorEnd() const { EndScissorMode(); }
+void UI::ScissorBegin(Rectangle r) const {
+    rlDrawRenderBatchActive();
+    int sh = std::max(1, GetScreenHeight());
+    float f = (float)GetRenderHeight() / (float)sh;
+    int rh = GetRenderHeight();
+    int x = (int)(r.x * scale * f);
+    int w = std::max(1, (int)(r.width * scale * f));
+    int h = std::max(1, (int)(r.height * scale * f));
+    int y = rh - (int)((r.y + r.height) * scale * f);
+    rlEnableScissorTest(); rlScissor(x, y, w, h);
+}
+void UI::ScissorEnd() const { rlDrawRenderBatchActive(); rlDisableScissorTest(); }
