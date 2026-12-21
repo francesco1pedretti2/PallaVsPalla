@@ -207,19 +207,7 @@ static void Ring(Vector3 c, float rIn, float rOut, Color col, float a0 = 0.0f, f
 static void GlowBB(const Camera3D& cam, Vector3 p, float size, Color c) { DrawBillboard(cam, G.glowTex, p, size, c); }
 
 Camera3D MakeArenaCamera(float shake) {
-    Camera3D cam{}
-
-Camera3D MakeShowdownCamera(Vector2 follow, float shake) {
-    Camera3D cam{};
-    float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
-    float fx = std::max(-6.5f, std::min(6.5f, follow.x)), fz = std::max(-6.5f, std::min(6.5f, follow.y));
-    cam.position = { fx + ox, 20.5f, fz + 5.0f + oz };
-    cam.target = { fx + ox * 0.4f, 0.0f, fz + oz * 0.4f };
-    cam.up = { 0.0f, 1.0f, 0.0f };
-    cam.fovy = 45.0f; cam.projection = CAMERA_PERSPECTIVE;
-    return cam;
-}
-; float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
+    Camera3D cam{}; float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
     cam.position = { ox, 23.0f, 0.01f + oz }; cam.target = { ox, 0.0f, oz }; cam.up = { 0.0f, 0.0f, -1.0f };
     cam.fovy = 43.0f; cam.projection = CAMERA_PERSPECTIVE; return cam;
 }
@@ -506,6 +494,17 @@ static void DrawFx(const ArenaMatch& m, const Camera3D& cam, float t, const AimI
         Ring({ aim->from.x, 0.06f, aim->from.y }, 1.45f, 1.55f + 0.06f * pulse, Alpha({ 120, 235, 255, 255 }, 0.7f));
     }
     EndBlendMode(); rlEnableDepthMask();
+}
+
+Camera3D MakeShowdownCamera(Vector2 follow, float shake) {
+    Camera3D cam{};
+    float ox = shake > 0.001f ? Rf(-shake, shake) : 0.0f, oz = shake > 0.001f ? Rf(-shake, shake) : 0.0f;
+    float fx = std::max(-6.5f, std::min(6.5f, follow.x)), fz = std::max(-6.5f, std::min(6.5f, follow.y));
+    cam.position = { fx + ox, 20.5f, fz + 5.0f + oz };
+    cam.target = { fx + ox * 0.4f, 0.0f, fz + oz * 0.4f };
+    cam.up = { 0.0f, 1.0f, 0.0f };
+    cam.fovy = 45.0f; cam.projection = CAMERA_PERSPECTIVE;
+    return cam;
 }
 
 void RenderArena3D(const ArenaMatch& m, const Camera3D& cam, float t, const AimInfo* aim) {
